@@ -450,35 +450,25 @@ from typing import Dict, Any, Tuple
 # the filter are managed as injection-type dictionaries from the external context.
 # ====================================================================
 
-# [인프라 최적화] static_argnums=(1,)을 명시하여 spatial_dim을 정적 상수로 처리,
-# jnp.reshape 및 차원 튜플 조립 시 발생하는 ConcretizationTypeError를 완벽히 해결
-# [EN] [Infra Optimization] Explicitly specify static_argnums=(1,) to treat spatial_dim as a static constant,
-# completely resolving ConcretizationTypeError occurring during jnp.reshape and dimension tuple assembly
+
 @jax.jit(static_argnums=(1,))
 def _calculate_jacobian_spatial_curvature(x_tensor: jax.Array, spatial_dim: int) -> jax.Array:
-    """[KR] 임의의 N차원 배치 입력을 정적으로 평탄화하여 공간적 곡률(분산 대리값)을 계산하고 원래의 배치 형상으로 복원합니다.
-    [EN] Statically flattens arbitrary N-dimensional batch inputs to compute spatial curvature (variance proxy) and restores it back to the original batch shape. """
+    """[KR] 불필요한 reshape 없이 임의의 N차원 배치 입력에서 공간적 곡률(분산 대리값)을 직접 계산합니다.
+    [EN] Computes spatial curvature (variance proxy) directly across arbitrary N-dimensional batch inputs without reshape overhead. """
     
-    original_shape = x_tensor.shape
-    
-    # 1. 다차원 배치(2D/3D/4D+ 등)를 정적 메모리 정렬 구조에 최적화된 2차원 행렬로 리셰이프
-    # [EN] 1. Reshape multi-dimensional batches (2D/3D/4D+, etc.) into a 2D matrix optimized for static memory alignment structures
-    flattened_matrix = jnp.reshape(x_tensor, (-1, spatial_dim))
+    input_dtype = x_tensor.dtype
+    x_fp32 = jnp.astype(x_tensor, jnp.float32)
 
-    
-      # 2. 특징 공간 축(Spatial Dimension) 기준의 평균 중심화(Mean-centering) 수행
-    # [EN] 2. Perform mean-centering along the spatial dimension axis
-    batch_axis_mean = jnp.mean(flattened_matrix, axis=0, keepdims=True)
-    mean_centered_delta = flattened_matrix - batch_axis_mean
-    
-    # 3. 중심화 오차의 제곱합을 기반으로 차원 스케일링된 공간적 분산(곡률 대리치) 산출
-    # [EN] 3. Compute the dimension-scaled spatial variance (curvature proxy) based on the sum of squared deviations from the mean
-    flat_kappa = jnp.sum(jnp.square(mean_centered_delta), axis=-1, keepdims=True) / spatial_dim
-    
-    # 4. 정적 인자로 확정된 차원을 결합하여 특징 축만 1차원으로 변환된 형상으로 안전하게 복원
-    # [EN] 4. Combine the shapes validated by static arguments to safely restore the tensor to a shape where only the feature axis is dimensionally reduced to 1
-    target_output_shape = original_shape[:-1] + (1,)
-    return jnp.reshape(flat_kappa, target_output_shape)
+    # 1. 마지막 특징 축(spatial_dim)을 제외한 모든 앞단 배치/시퀀스 축 식별 (예: 3D일 경우 (0, 1))
+    batch_axes = tuple(range(x_fp32.ndim - 1))
+
+    # 2. 배치 및 시퀀스 축 기준 평균 중심화 (메모리 재배치 없이 브로드캐스팅 직산)
+    batch_mean = jnp.mean(x_fp32, axis=batch_axes, keepdims=True)
+    mean_centered_delta = x_fp32 - batch_mean
+
+    # 3. 특징 차원 축(-1) 기준 분산(곡률 대리치) 산출 후 원래 정밀도로 복원
+    kappa_fp32 = jnp.sum(jnp.square(mean_centered_delta), axis=-1, keepdims=True) / spatial_dim
+    return jnp.astype(kappa_fp32, input_dtype)
 
 
 
