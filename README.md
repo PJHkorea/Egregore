@@ -148,7 +148,7 @@ Evaluated on full 3D transformer hidden tensors (`[B=4, T=1024, D=2048]`, `4,096
 ```
 
 ### E. FP32-Fused Orthogonal Phase Ventilation & Echo-Chamber Escape (`Phase_Ventilation_Module_test.py` & `v5.4`)
-Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_threshold = 0.92`, `slope = 15.0`, `bound = 0.18` at D ≥ 2048 `bfloat16`) fused directly into Stage 7 `FP32` normalization (`return_fp32=True`), alongside compile-time inference bypass (`is_training=False`).
+Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_threshold = 0.92`, `slope = 15.0`, `bound = 0.18` at D ≥ 2048 `bfloat16`) fused directly into Stage 7 `FP32` normalization (`return_fp32=True`), alongside compile-time inference bypass (`is_training=False`). While active orthogonal exploration is preserved within the unit-norm core (`Core Delta: 0.001945`), the non-destructive `0.01 * rms(h)` residual scaling keeps downstream host-stream perturbation below `bfloat16` ULP noise (`Bridge Delta: 0.000000`), protecting pretrained inference trajectories.
 
 ```text
 # 1. Standalone Unit Verification (Phase_Ventilation_Module_test.py)
@@ -167,7 +167,8 @@ Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_th
 [PASS] Integrated lock-in detection and train/inference orthogonal separation verified.
 ```
 
-### F. Gemma-Style Anisotropic Massive Outlier Saturation Check (`v5.3`)
+
+### F. Gemma-Style Anisotropic Massive Outlier Saturation Check (`v5.4`)
 
 Evaluates `cos_sim`, `gate_score`, and `lock_in_gate` homeostasis under Gemma-style anisotropic massive activations (`+85.0` at channel `0`, `-70.0` at channel `128`) on `[B=2, T=128, D=2048]` `bfloat16` tensors.
 ```text
@@ -217,9 +218,9 @@ Config | Shape: (2, 128, 2048) | Precision: bfloat16 | Mode: is_training=True
 
 ## 5. Sleep-Time Orchestration Extension (`experience_replay_gate.py` & `sleep_replay_buffer.py`)
 
-A decoupled two-stage meta-controller and asynchronous persistence pipeline operating outside the core `v5.3` XLA kernel:
+A decoupled two-stage meta-controller and asynchronous persistence pipeline operating outside the core `v5.4` XLA kernel:
 - **`experience_replay_gate.py`**: Evaluates FP32 token-level epistemic boundary proximity and directional lock-in during inference (`is_training=False`), utilizing 90th-percentile aggregation to capture high-value trajectories without sequence dilution.
-- **`sleep_replay_buffer.py`**: Asynchronously serializes `bfloat16` hidden states via lossless `uint16` bitcasting (`os.replace` atomic writes), handles ring-buffer capacity eviction, applies unit-norm spherical basis padding (\(1/\sqrt{D}\)) to variable-length sequences, and yields static `(observer_batch, step_rng_key)` chunks.
+- **`sleep_replay_buffer.py`**: Asynchronously serializes `bfloat16` hidden states via lossless `uint16` bitcasting (`os.replace` atomic writes), handles ring-buffer capacity eviction, applies unit-norm spherical basis padding ($1/\sqrt{D}$) to variable-length sequences, and yields static `(observer_batch, step_rng_key)` chunks.
 
 ### Closed-Loop Continual Learning Flow
 ```text
@@ -234,7 +235,7 @@ apply_gemma_residual_bridge(..., is_training=False)
 
 [Sleep-Time Consolidation]
 SleepReplayBufferManager.yield_sleep_batches(batch_size)
-  └─► Static [B, T, D] bfloat16 + step_rng_key ──► execute_enterprise_training_step() [v5.3 Orthogonal Ventilation]
+  └─► Static [B, T, D] bfloat16 + step_rng_key ──► execute_enterprise_training_step() [v5.4 Orthogonal Ventilation]
 ```
 
 ### Verification Logs (`experience_replay_gate.py` & `sleep_replay_buffer.py`)
