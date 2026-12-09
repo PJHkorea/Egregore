@@ -788,7 +788,7 @@ def run_enterprise_initialization_profile(config: Dict[str, Any], initial_gate_p
     """[KR] 시스템 컴파일 가동 전, 초기 게이트 하이퍼파라미터 사양 및 가속기 테스트 데이터 규격을 로깅합니다.
     [EN] Logs initial gate hyperparameter specifications and accelerator test data dimensions prior to system compilation execution. """
     print("========================================================================")
-    print("🌌 Egregore Advanced Engine: Pure JAX Stateless Architecture Test (jax_test_v3)")
+    print("🌌 Egregore Advanced Engine: Pure JAX Stateless Architecture Test (jax_test_v4)")
     print("========================================================================")
     
     # 1. 시뮬레이션 인프라 전역에 주입할 정적 배치 크기 및 공간 차원 제약선 매핑
