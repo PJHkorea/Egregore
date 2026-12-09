@@ -1,5 +1,9 @@
-## 해당 레포짓으로 커널 모듈화 및 전체적 수정을 했습니다. https://github.com/PJHkorea/homeostasis-kernel
-## I have modularized the kernel and made comprehensive modifications; please refer to the following repository: https://github.com/PJHkorea/homeostasis-kernel
+# 추가작업 - jax-softmax-bypass와 결합 로컬ai 튜닝 및 분기변경 예정
+
+
+
+## 부가작업 :  수정하여 커널 모듈화 https://github.com/PJHkorea/homeostasis-kernel
+## modularized the kernel  https://github.com/PJHkorea/homeostasis-kernel
 
 # 🚀 Optax-Based Accelerator Optimizer Engine Architectural Overhaul (v2.0)
 
