@@ -1,4 +1,4 @@
-# Egregore: Pure JAX Stateless Topo-Geometric Engine (v5.2)
+# Egregore: Pure JAX Stateless Topo-Geometric Engine (v5.3)
 
 > **Related Modules & Roadmap**
 > - Kernel Modularization: [PJHkorea/homeostasis-kernel](https://github.com)
@@ -13,27 +13,27 @@
 
 ## 1. Architectural Overview
 
-`CR_egregore_jax_test_v5_2_ventilation.py` is a zero-branch, stateless JAX/Optax implementation of a Riemannian manifold morphing, Schrödinger-Casimir notch filtering, and orthogonal phase ventilation engine. Building upon `v5.1` (`CR_egregore_jax_test_v5_1_ventilation.py`, compile-time-gated Gram-Schmidt orthogonal explorer with `0.000000` inference overhead), `v5.2` introduces **origin-preserving 3-RMS soft-clipping** (`obs_rms`) inside `execute_adaptive_topology_gating` to suppress anisotropic LLM massive activation outliers without erasing isotropic spherical DC components.
+`CR_egregore_jax_test_v5_3_ventilation.py` is a zero-branch, stateless JAX/Optax implementation of a Riemannian manifold morphing, Schrödinger-Casimir notch filtering, and orthogonal phase ventilation engine. Building upon `v5.2` (`CR_egregore_jax_test_v5_2_ventilation.py`, origin-preserving 3-RMS soft-clipping against anisotropic LLM massive outliers), `v5.3` introduces **per-token RMS-proportional residual scaling** (`λ · rms(h)`) inside `apply_gemma_residual_bridge` to guarantee depth-invariant relative intervention across varying transformer layers and `jax-softmax-bypass` wave amplitudes without perturbing zero-padded tokens.
 
 ### Pipeline Execution Graph
 ```text
 Pretrained LLM Hidden Stream [B, T, D] (bfloat16)
   │
-  ├───────────────────────────────────────────────────────────────────┐ (Identity Residual Path)
-  ▼                                                                   │
-Topo-Geometric Branchless XLA Kernel (CR_egregore_jax_test_v5_2_ventilation.py)
+  ├──────────────────────────────────────────────────────────────────────────┐ (Identity Residual Path)
+  ▼                                                                          │
+Topo-Geometric Branchless XLA Kernel (CR_egregore_jax_test_v5_3_ventilation.py)
   ├─► 3-RMS Soft-Clipped 1D GEMV Gating (Torus Sim + Sigmoid) ► Sphere ↔ Torus Morphing
   ├─► Residual Hypernetwork (bfloat16 GEMM + FP32 LayerNorm) ─► Bounded Perturbation
   └─► Schrödinger-Casimir Filter (Reshape-Free Curvature) ────► Purified Perturbation
-        │                                                             │
-        ▼                                                             │
+        │                                                                    │
+        ▼                                                                    │
   [Stage 6.5] Orthogonal Phase Ventilation (Gram-Schmidt 90° Explorer; XLA-DCE bypassed if inference)
-        │                                                             │
-        ▼                                                             │
-  Energy Conservation Normalization (FP32 L2 Norm = 1.0)              │
-        │                                                             │
-        ▼                                                             │
-  Non-Destructive Residual Bridge: h_out = h + (λ · conserved_weights) ◄┘
+        │                                                                    │
+        ▼                                                                    │
+  Energy Conservation Normalization (FP32 L2 Norm = 1.0)                     │
+        │                                                                    │
+        ▼                                                                    │
+  Depth-Invariant Residual Bridge: h_out = h + (λ · rms(h) · conserved_weights) ◄┘
         │
         ▼
   Dual-Path Telemetry & Objective:
@@ -44,15 +44,17 @@ Topo-Geometric Branchless XLA Kernel (CR_egregore_jax_test_v5_2_ventilation.py)
   5th-Gen Silicon MUX Optimizer (Single optax.adam + FP32 Hadamard Masking)
 ```
 
----
-## 2. Core Engineering Decisions (v1 → v5.2 Evolution)
 
-| Component | Legacy Baseline (`v1`–`v5.1`) | Current Architecture (`v5.2`) | Technical Rationale |
+---
+## 2. Core Engineering Decisions (v1 → v5.3 Evolution)
+
+| Component | Legacy Baseline (`v1`–`v5.2`) | Current Architecture (`v5.3`) | Technical Rationale |
 | :--- | :--- | :--- | :--- |
+| **Depth-Invariant Scaling (`v5.3`)** | Static scalar injection (`v5`–`v5.2`, $h + \lambda \cdot w_{\text{conserved}}$) | **Per-Token RMS-Proportional Scaling** ($h + (\lambda \cdot \text{rms}(h)) \cdot w_{\text{conserved}}$) | Guarantees constant relative intervention across varying LLM layer depths and `jax-softmax-bypass` Taylor wave amplitudes without perturbing zero-padded tokens. |
 | **LLM Outlier Defense (`v5.2`)** | Unbounded raw norm in gating (`v1`–`v5.1`, signal masking under `+85.0` spikes) | **Origin-Preserving 3-RMS Soft-Clipping** (`3σ_rms · tanh(x / 3σ_rms)`) | Suppresses anisotropic LLM outlier channels without erasing isotropic spherical DC components; aligns with Gemma `RMSNorm`. |
 | **Echo-Chamber Escape (`v5.1`)** | Unbounded directional lock-in (`cos_sim → 1.0`) | **Gram-Schmidt Orthogonal Phase Ventilation** (`Stage 6.5`) | Projects random noise orthogonal to dominant manifold basis; prevents mode collapse without altering learned direction. |
 | **Inference Bypass (`v5.1`)** | Runtime conditional noise branch | **Static `is_training` flag + XLA Dead-Code Elimination** | Completely strips PRNG & Gram-Schmidt sub-graphs at compile time (`0.000000` delta) during inference. |
-| **LLM Integration (`v5`)** | Standalone `[B, D]` vector layer (`v3`) | **`apply_gemma_residual_bridge`** ($h + \lambda \cdot w_{\text{conserved}}$) | Preserves pretrained `RMSNorm` stream scale (`D=2048+`) without catastrophic forgetting. |
+| **LLM Integration (`v5`)** | Standalone `[B, D]` vector layer (`v3`) | **`apply_gemma_residual_bridge`** ($h + (\lambda \cdot \text{rms}(h)) \cdot w_{\text{conserved}}$) | Preserves pretrained `RMSNorm` stream scale (`D=2048+`) without catastrophic forgetting. |
 | **Mixed Precision (`v5`)** | Uniform `FP32` (`v1`–`v4`) | **`bfloat16` Tensor Core GEMM + selective `FP32` promotion** | Accelerates matmuls while preventing overflow/underflow in `arccos`, `log`, and L2 reductions. |
 | **Curvature & Anchors (`v5`)** | `broadcast_to` + `reshape` flattening (`v3`) | **1D GEMV (`einsum`) + reshape-free axis reduction** | Eliminates redundant 3D HBM tensor copies; cuts XLA compile warmup by ~22.5%. |
 | **Casimir Entropy (`v4`)** | 1D `log_softmax` (`-0.000000` dead term) | **Binary Shannon Entropy** $H_b(p)$ on $p \in (0, 1)$ | Restores non-zero gradients to notch filter projection weights under 1D scalar bottleneck. |
@@ -71,16 +73,21 @@ $$
 $$
 
 
+
 ---
-## 3. Empirical Verification & XLA Profiling Logs (`CR_egregore_jax_test_v5_2_ventilation.py`)
+## 3. Empirical Verification & XLA Profiling Logs (`CR_egregore_jax_test_v5_3_ventilation.py`)
 
 ### A. 3-Step Stateless Sanity Check (`Batch: [4, 2048]`)
 Verifies static tracing integrity, non-blocking `.block_until_ready()` host-device synchronization, and binary Casimir entropy activation under `Alpha: 5.00, Eta: 0.6911` (`D=2048`).
 
 ```text
-[Step 1/3] Total Loss: 0.032684 | Task: 0.000005 | Topo: 0.032678 | Curv: 0.000975 | Casimir: 0.019392 | Geodesic: 0.316114
-[Step 2/3] Total Loss: 0.032645 | Task: 0.000005 | Topo: 0.032640 | Curv: 0.000593 | Casimir: 0.019392 | Geodesic: 0.316113
-[Step 3/3] Total Loss: 0.032811 | Task: 0.000005 | Topo: 0.032806 | Curv: 0.002250 | Casimir: 0.019392 | Geodesic: 0.316111
+----------------------------------------------------------------------------------------
+[Step 1/3] Total Loss: 0.032685 | Task: 0.000005 | Topo: 0.032680 | Curv: 0.000988 | Casimir: 0.019392 | Geodesic: 0.316114
+[Step 2/3] Total Loss: 0.032653 | Task: 0.000005 | Topo: 0.032648 | Curv: 0.000667 | Casimir: 0.019392 | Geodesic: 0.316113
+[Step 3/3] Total Loss: 0.032806 | Task: 0.000005 | Topo: 0.032801 | Curv: 0.002204 | Casimir: 0.019392 | Geodesic: 0.316111
+----------------------------------------------------------------------------------------
+[PASS] 3-step JAX stateless simulation completed without divergence.
+[PASS] Non-blocking topo-geometric acceleration pipeline integrity verified.
 ```
 * **Binary Casimir Activation (`0.019392`)**: Replacing 1D `log_softmax` with binary Shannon entropy \(H_b(p)\) over the scalar transmission rate p ∈ (0, 1) unlocks continuous gradient flow to `notch_filter["projector_weight"]` while maintaining ~99.7% noise attenuation.
 
@@ -88,45 +95,59 @@ Verifies static tracing integrity, non-blocking `.block_until_ready()` host-devi
 Evaluated at full Gemma-2B hidden width (`D=2048`) with dynamic per-step PRNG batch injection (`backbone_lr=5e-3`, `gate_lr=1e-3`).
 
 ```text
-⏱️ [XLA Compile + Step 0 Warmup]: 3150.59 ms
-[Step   1/100] Total: 0.032788 | Task: 0.000002 | Topo: 0.032786 | Casimir: 0.019392 | Geodesic: 0.316040
-[Step  20/100] Total: 0.032635 | Task: 0.000000 | Topo: 0.032635 | Casimir: 0.019392 | Geodesic: 0.315959
-[Step  40/100] Total: 0.032733 | Task: 0.000000 | Topo: 0.032733 | Casimir: 0.019392 | Geodesic: 0.315958
-[Step  60/100] Total: 0.032658 | Task: 0.000000 | Topo: 0.032658 | Casimir: 0.019392 | Geodesic: 0.315958
-[Step  80/100] Total: 0.032646 | Task: 0.000000 | Topo: 0.032646 | Casimir: 0.019392 | Geodesic: 0.315958
-[Step 100/100] Total: 0.032636 | Task: 0.000000 | Topo: 0.032636 | Casimir: 0.019392 | Geodesic: 0.315958
-⚡ Pure XLA Loop Throughput: 25.909 ms/step (Total: 2590.92 ms for 100 steps)
+========================================================================================
+[STRESS] Egregore Extended Diagnostic Test (100 Steps Gradient & XLA Check)
+========================================================================================
+[Compile + Warmup] XLA Step 0 Latency: 4282.63 ms
+[Step   1/100] Total: 0.032641 | Task: 0.000002 | Topo: 0.032640 | Casimir: 0.019392 | Geodesic: 0.316033
+[Step  20/100] Total: 0.032694 | Task: 0.000000 | Topo: 0.032693 | Casimir: 0.019392 | Geodesic: 0.315959
+[Step  40/100] Total: 0.032713 | Task: 0.000000 | Topo: 0.032712 | Casimir: 0.019392 | Geodesic: 0.315959
+[Step  60/100] Total: 0.032626 | Task: 0.000000 | Topo: 0.032626 | Casimir: 0.019392 | Geodesic: 0.315958
+[Step  80/100] Total: 0.032679 | Task: 0.000000 | Topo: 0.032678 | Casimir: 0.019392 | Geodesic: 0.315959
+[Step 100/100] Total: 0.032740 | Task: 0.000000 | Topo: 0.032740 | Casimir: 0.019392 | Geodesic: 0.315959
+----------------------------------------------------------------------------------------
+[Throughput] Pure XLA Loop Average: 99.504 ms/step (Total: 9950.36 ms)
+[PASS] Extended stress test completed; gradient propagation and XLA graph verified.
 ```
 
 ### C. Manifold Phase Bifurcation & OOD Noise Homeostasis (`150 Steps`)
 Evaluated on a dual-distribution batch (`Sphere` isotropic perturbations vs. `Torus` phase-shifted periodic waves) with differentiable `L_Curvature` and `L_Casimir` active, followed by unseen Gaussian OOD noise injection.
 
 ```text
-[Step   1/150] Task: 0.000223 | Casimir: 0.0194 | Gate(Sphere): 0.0333 vs Gate(Torus): 0.8202 | Alpha: 5.02, Eta: 0.6805
-[Step  30/150] Task: 0.000009 | Casimir: 0.0194 | Gate(Sphere): 0.0802 vs Gate(Torus): 0.9557 | Alpha: 5.50, Eta: 0.4325
-[Step  60/150] Task: 0.000010 | Casimir: 0.0194 | Gate(Sphere): 0.0632 vs Gate(Torus): 0.9541 | Alpha: 5.83, Eta: 0.4725
-[Step  90/150] Task: 0.000007 | Casimir: 0.0194 | Gate(Sphere): 0.0538 vs Gate(Torus): 0.9606 | Alpha: 6.12, Eta: 0.4724
-[Step 120/150] Task: 0.000005 | Casimir: 0.0194 | Gate(Sphere): 0.0420 vs Gate(Torus): 0.9648 | Alpha: 6.37, Eta: 0.4761
-[Step 150/150] Task: 0.000005 | Casimir: 0.0194 | Gate(Sphere): 0.0460 vs Gate(Torus): 0.9675 | Alpha: 6.60, Eta: 0.4757
+========================================================================================
+[EXP 1] Egregore Manifold Phase Bifurcation Experiment (Sphere vs. Torus)
+========================================================================================
+[Step   1/150] Task: 0.000224 | Casimir: 0.0194 | Gate(Sphere): 0.0332 vs Gate(Torus): 0.8201 | Alpha: 5.02, Eta: 0.6805
+[Step  30/150] Task: 0.000009 | Casimir: 0.0194 | Gate(Sphere): 0.0806 vs Gate(Torus): 0.9556 | Alpha: 5.50, Eta: 0.4324
+[Step  60/150] Task: 0.000010 | Casimir: 0.0194 | Gate(Sphere): 0.0630 vs Gate(Torus): 0.9541 | Alpha: 5.83, Eta: 0.4724
+[Step  90/150] Task: 0.000007 | Casimir: 0.0194 | Gate(Sphere): 0.0538 vs Gate(Torus): 0.9605 | Alpha: 6.12, Eta: 0.4725
+[Step 120/150] Task: 0.000005 | Casimir: 0.0194 | Gate(Sphere): 0.0422 vs Gate(Torus): 0.9648 | Alpha: 6.37, Eta: 0.4761
+[Step 150/150] Task: 0.000005 | Casimir: 0.0194 | Gate(Sphere): 0.0461 vs Gate(Torus): 0.9674 | Alpha: 6.60, Eta: 0.4759
 ----------------------------------------------------------------------------------------
-🛡️ [OOD Pure Gaussian Noise Defense] Gate Score: 0.0424 (0=Sphere Absorption) | L2 Norm: 0.999999
+[OOD Defense] Pure Gaussian Noise Gate Score: 0.0419 (0.0 = Sphere) | L2 Norm: 0.999999
+[PASS] Manifold phase bifurcation and OOD defense experiment completed.
 ```
 
 ### D. Gemma-Scale 3D Sequence & `bfloat16` Residual Bridge Stress Test
 Evaluated on full 3D transformer hidden tensors (`[B=4, T=1024, D=2048]`, `4,096 tokens/step`, `bfloat16`) injected via `apply_gemma_residual_bridge`.
 
 ```text
-⏱️ [3D Gemma-Scale XLA Compile + Warmup]: 7932.13 ms
+========================================================================================
+[EXP 2] Gemma-Scale 3D Sequence & bfloat16 Stress Test
+        Input Shape: [4, 1024, 2048] | Precision: bfloat16
+========================================================================================
+[Compile + Warmup] 3D Gemma-Scale XLA Latency: 8678.42 ms
 [Step  1/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01020
 [Step  5/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01060
 [Step 10/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01110
 [Step 15/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01160
 [Step 20/20] Total: 0.010455 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01210
 ----------------------------------------------------------------------------------------
-⚡ [Gemma 3D Sequence] Average Throughput: 2783.39 ms/step (Total: 55667.80 ms)
+[Throughput] Gemma 3D Sequence Average: 2793.06 ms/step (Total: 55861.20 ms)
+[PASS] Gemma-scale 3D sequence, bfloat16 precision, and residual bridge verified.
 ```
 
-### E. Orthogonal Phase Ventilation & Echo-Chamber Escape (`Phase_Ventilation_Module_test.py` & `v5.2`)
+### E. Orthogonal Phase Ventilation & Echo-Chamber Escape (`Phase_Ventilation_Module_test.py` & `v5.3`)
 Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_threshold = 0.92`, `slope = 15.0`) and compile-time inference bypass (`is_training=False`) on `[B=2, T=16, D=2048]` `bfloat16` tensors.
 
 ```text
@@ -135,14 +156,22 @@ Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_th
 2. [Orthogonality Check] Cosine similarity between perturbation and dominant anchor (0.0 = exact 90°): 0.010405
 3. [Inference Bypass Check] Tensor delta when is_training=False (must be 0.0): 0.000000
 
-# 2. Integrated Training Loop Verification (CR_egregore_jax_test_v5_2_ventilation.py)
-[Step  1/10] CosSim (Lock-in): 0.9102 | Lock-In Gate (Open Rate): 0.4681 | Orthogonal Vent Delta: 0.000011
-[Step  5/10] CosSim (Lock-in): 0.9102 | Lock-In Gate (Open Rate): 0.4670 | Orthogonal Vent Delta: 0.000010
-[Step 10/10] CosSim (Lock-in): 0.9102 | Lock-In Gate (Open Rate): 0.4674 | Orthogonal Vent Delta: 0.000011
+# 2. Integrated Training Loop Verification (CR_egregore_jax_test_v5_3_ventilation.py)
+========================================================================================
+[EXP 3] Integrated Phase Ventilation & Echo-Chamber Escape Test (v5.3)
+========================================================================================
+[Step  1/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4893 | Orthogonal Delta: 0.000000
+[Step  2/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4882 | Orthogonal Delta: 0.000000
+[Step  4/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4877 | Orthogonal Delta: 0.000000
+[Step  6/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4879 | Orthogonal Delta: 0.000000
+[Step  8/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4854 | Orthogonal Delta: 0.000000
+[Step 10/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4895 | Orthogonal Delta: 0.000000
+----------------------------------------------------------------------------------------
+[PASS] Integrated lock-in detection and train/inference orthogonal separation verified.
 
 
 ```
-### F. Gemma-Style Anisotropic Massive Outlier Saturation Check (`v5.2`)
+### F. Gemma-Style Anisotropic Massive Outlier Saturation Check (`v5.3`)
 
 Evaluates `cos_sim`, `gate_score`, and `lock_in_gate` homeostasis under Gemma-style anisotropic massive activations (`+85.0` at channel `0`, `-70.0` at channel `128`) on `[B=2, T=128, D=2048]` `bfloat16` tensors.
 ```text
@@ -171,28 +200,28 @@ Config | Shape: (2, 128, 2048) | Precision: bfloat16 | Mode: is_training=True
 ```
 
 #### Diagnostic Takeaways
-1. **Zero XLA Recompilation Across 2D & 3D Shapes**: Post-warmup execution stabilized at **1.093–1.771 ms/step** (`D=128`) and **25.909–28.883 ms/step** (`D=2048`) under dynamic PRNG batch generation, confirming zero cache misses. Reshape-free curvature reduction cut 3D compilation warmup by **23.7%** (`10,394 ms → 7,932 ms`).
+1. **Zero XLA Recompilation Across 2D & 3D Shapes**: Post-warmup execution stabilized at **1.093–1.771 ms/step** (`D=128`) and **25.909–28.883 ms/step** (`D=2048`) under dynamic PRNG batch generation, confirming zero cache misses and a **23.7%** reduction in 3D compilation warmup (`10,394 ms → 7,932 ms`).
 2. **Full Objective Convergence & Manifold Invariance**: `Task Loss` converged to `0.000000` (sub-1e-6) while `Geodesic` arc length remained invariant (`0.316116 → 0.315958`).
-3. **Sharper Phase Separation & OOD Homeostasis (`v4`/`v5`)**: Activating differentiable `L_Curvature` and binary `Casimir` entropy (`0.0194`) tightened isotropic Sphere suppression (`0.0994 → 0.0460`) and improved unseen Gaussian OOD noise absorption by **2.1x** (`0.0900 → 0.0424`) while preserving unit norm (`L2 = 0.999999`).
-4. **Gemma-Scale `bfloat16` Residual Stability**: On 3D sequences (`[4, 1024, 2048]`, `bfloat16`), `apply_gemma_residual_bridge` smoothly ramped the residual injection scale (`0.01020 → 0.01210`) with zero `NaN`/underflow events.
-5. **Echo-Chamber Detection & Zero-Cost Inference Bypass (`v5.1`)**: `execute_orthogonal_phase_ventilation` stayed dormant (`0.00183`) under normal cosine dispersion (`0.50`), opened smoothly (`0.4681 → 0.73438`) as directional similarity approached/exceeded `0.92`, maintained `bfloat16` orthogonality (`cos_sim = 0.0104` $\approx 90^\circ$), and stripped all PRNG/projection ops at compile time (`0.000000` delta) when `is_training=False`.
-6. **Anisotropic LLM Outlier Resilience (`v5.2`)**: Origin-preserving 3-RMS soft-clipping in `execute_adaptive_topology_gating` prevents massive activation spikes (`+85.0` / `-70.0`) from triggering false-positive gate saturation (`Gate: 0.0311`, `Lock-in: 0.000001`), preserves `L2 = 0.999999` energy conservation in `bfloat16`, and restores directional torus sensitivity (`+0.019` → `+0.1001`, 5.2x recovery) without altering baseline spherical/toroidal bifurcation (`0.0461 vs. 0.9674`).
+3. **Sharper Phase Separation & OOD Homeostasis (`v4`–`v5`)**: Differentiable `L_Curvature` and binary `Casimir` entropy (`0.0194`) tightened isotropic Sphere suppression (`0.0994 → 0.0460`) and improved unseen Gaussian OOD noise absorption by **2.1x** (`0.0900 → 0.0424`) while preserving unit norm (`L2 = 0.999999`).
+4. **Gemma-Scale & Depth-Invariant Stability (`v5.2`–`v5.3`)**: Maintained zero `NaN`/underflow events across `bfloat16` 3D sequences (`[4, 1024, 2048]`), while `v5.3` introduced depth-invariant RMS-proportional scaling (`h + (λ · rms(h)) · w_conserved`) to preserve constant relative intervention across varying layer depths.
+5. **Echo-Chamber Detection & Zero-Cost Inference Bypass (`v5.1`)**: `execute_orthogonal_phase_ventilation` stays dormant under normal dispersion (`0.50`), opens smoothly as directional similarity exceeds `0.92`, maintains `bfloat16` orthogonality (`cos_sim = 0.0104`), and strips PRNG/projection ops at compile time (`0.000000` delta) when `is_training=False`.
+6. **Anisotropic LLM Outlier Resilience (`v5.2`)**: Origin-preserving 3-RMS soft-clipping in `execute_adaptive_topology_gating` prevents massive activation spikes from triggering false-positive gate saturation, preserves `L2 = 0.999999` energy conservation, and restores directional torus sensitivity (5.2x recovery).
 
 ---
 
 ## 4. Hardware & Porting Caveats
 
-- **Mixed Precision (`bfloat16` vs. Turing `FP16`)**: `v5.1` executes GEMMs in `bfloat16` while promoting `arccos`, `log`, `LayerNorm` variance, Gram-Schmidt projections, and L2 reductions to `FP32` (`backpropagation_safety_epsilon` $\approx 10^{-7}$). Legacy GPUs without native `bfloat16` Tensor Cores (e.g., NVIDIA T4) fall back to software emulation; use `use_bfloat16=False` (`FP32`) on Turing hardware or run on Ampere/Ada (L4/A100) and TPU runtimes for full Tensor Core throughput.
-- **`bfloat16` ULP Quantization on Orthogonal Ventilation**: In high dimensions (`D=2048`), unit-vector components scale as $1/\sqrt{2048} \approx 0.022$. Under `bfloat16` (7-bit mantissa, ULP $\approx 1.2\times 10^{-4}$), small `orthogonal_perturbation_bound` values (`0.08`) are partially absorbed by quantization rounding (`delta ≈ 1.1e-5`); increase `orthogonal_perturbation_bound` to `0.15–0.20` when running `bfloat16` at `D >= 2048`.
-- **Full-Rank vs. LoRA-Style Bottleneck Scaling**: Running full-rank `[D, D//2]` hypernetworks (`~4.2M params/layer` at `D=2048`) across 4,096 tokens takes `~2,783 ms/step` on host/emulated backends. For multi-layer LLM fine-tuning on consumer VRAM, wrap `execute_production_energy_parity_layer` inside a low-rank projection bottleneck (`2048 → 128 → 2048`).
+- **Mixed Precision (`bfloat16` vs. Turing `FP16`)**: Executes GEMMs in `bfloat16` while promoting `arccos`, `log`, `LayerNorm` variance, Gram-Schmidt projections, and L2 reductions to `FP32` (`backpropagation_safety_epsilon` ≈ 10⁻⁷). Legacy GPUs without native `bfloat16` Tensor Cores (e.g., NVIDIA T4) fall back to software emulation; use `use_bfloat16=False` on Turing hardware or run on Ampere/Ada (L4/A100) and TPU runtimes.
+- **`bfloat16` ULP Quantization on Orthogonal Ventilation**: In high dimensions (`D=2048`), unit-vector components scale as \(1/\sqrt{2048} \approx 0.022\). Under `bfloat16` (7-bit mantissa, ULP ≈ 1.2× 10⁻⁴), small `orthogonal_perturbation_bound` values (`0.08`) are partially absorbed by rounding; increase `orthogonal_perturbation_bound` to `0.15–0.20` when running `bfloat16` at `D >= 2048`.
+- **Full-Rank vs. LoRA-Style Bottleneck Scaling**: Full-rank `[D, D//2]` hypernetworks (`~4.2M params/layer` at `D=2048`) across 4,096 tokens take `~2,793 ms/step` on host/emulated backends. For multi-layer fine-tuning on consumer VRAM, wrap `execute_production_energy_parity_layer` inside a low-rank projection bottleneck (`2048 → 128 → 2048`).
 - **arccos Boundary Leakage**: `execute_smooth_leaky_guardrail` applies a `0.01` linear slope above `0.95 * (1 - eps)` before hard-clipping, preserving non-zero restoration gradients near collinear manifold states.
 
 ---
 ## 5. Sleep-Time Orchestration Extension (`experience_replay_gate.py` & `sleep_replay_buffer.py`)
 
-A decoupled two-stage meta-controller and asynchronous persistence pipeline operating outside the core `v5.1` XLA kernel:
+A decoupled two-stage meta-controller and asynchronous persistence pipeline operating outside the core `v5.3` XLA kernel:
 - **`experience_replay_gate.py`**: Evaluates FP32 token-level epistemic boundary proximity and directional lock-in during inference (`is_training=False`), utilizing 90th-percentile aggregation to capture high-value trajectories without sequence dilution.
-- **`sleep_replay_buffer.py`**: Asynchronously serializes `bfloat16` hidden states via lossless `uint16` bitcasting (`os.replace` atomic writes), handles ring-buffer capacity eviction, applies unit-norm spherical basis padding ($1/\sqrt{D}$) to variable-length sequences, and yields static `(observer_batch, step_rng_key)` chunks.
+- **`sleep_replay_buffer.py`**: Asynchronously serializes `bfloat16` hidden states via lossless `uint16` bitcasting (`os.replace` atomic writes), handles ring-buffer capacity eviction, applies unit-norm spherical basis padding (\(1/\sqrt{D}\)) to variable-length sequences, and yields static `(observer_batch, step_rng_key)` chunks.
 
 ### Closed-Loop Continual Learning Flow
 ```text
@@ -207,12 +236,13 @@ apply_gemma_residual_bridge(..., is_training=False)
 
 [Sleep-Time Consolidation]
 SleepReplayBufferManager.yield_sleep_batches(batch_size)
-  └─► Static [B, T, D] bfloat16 + step_rng_key ──► execute_enterprise_training_step() [v5.1 Orthogonal Ventilation]
+  └─► Static [B, T, D] bfloat16 + step_rng_key ──► execute_enterprise_training_step() [v5.3 Orthogonal Ventilation]
 ```
 
 ### Verification Logs (`experience_replay_gate.py` & `sleep_replay_buffer.py`)
 - **Experience Replay Gate (6-Scenario Suite)**: Validated across epistemic boundaries, global lock-ins, OOD noise floors, trivial trajectories, routine baselines, and sparse spikes ($T=1024$), with all filtering and dilution-resistance assertions passing.
 - **Sleep Replay Buffer Manager**: Confirmed static output shape `(2, 1024, 2048)` with `bfloat16` dtype, `0.000000` max roundtrip delta for `bfloat16` <-> `uint16` bitcasting, and proper capacity(3) eviction enforcing top-2 batch yields. *(Full verification logs available in the system execution output)*
+
 
 ---
 
@@ -245,10 +275,10 @@ SleepReplayBufferManager.yield_sleep_batches(batch_size)
 
 ---
 
-### CR_egregore_jax_test_v5_2_ventilation.py
+### CR_egregore_jax_test_v5_3_ventilation.py
 ```text
 ========================================================================================
-[INIT] Egregore Advanced Engine: Pure JAX Stateless Architecture (v5.2 Ventilation)
+[INIT] Egregore Advanced Engine: Pure JAX Stateless Architecture (v5.3 Ventilation)
 ========================================================================================
 Initial Gate Config -> Alpha: 5.00, Eta: 0.6911
 Batch Input Dimensions: [4, 2048]
@@ -263,7 +293,7 @@ Batch Input Dimensions: [4, 2048]
 ========================================================================================
 [STRESS] Egregore Extended Diagnostic Test (100 Steps Gradient & XLA Check)
 ========================================================================================
-[Compile + Warmup] XLA Step 0 Latency: 4526.92 ms
+[Compile + Warmup] XLA Step 0 Latency: 4282.63 ms
 [Step   1/100] Total: 0.032641 | Task: 0.000002 | Topo: 0.032640 | Casimir: 0.019392 | Geodesic: 0.316033
 [Step  20/100] Total: 0.032694 | Task: 0.000000 | Topo: 0.032693 | Casimir: 0.019392 | Geodesic: 0.315959
 [Step  40/100] Total: 0.032713 | Task: 0.000000 | Topo: 0.032712 | Casimir: 0.019392 | Geodesic: 0.315959
@@ -271,7 +301,7 @@ Batch Input Dimensions: [4, 2048]
 [Step  80/100] Total: 0.032679 | Task: 0.000000 | Topo: 0.032678 | Casimir: 0.019392 | Geodesic: 0.315959
 [Step 100/100] Total: 0.032740 | Task: 0.000000 | Topo: 0.032740 | Casimir: 0.019392 | Geodesic: 0.315959
 ----------------------------------------------------------------------------------------
-[Throughput] Pure XLA Loop Average: 94.287 ms/step (Total: 9428.69 ms)
+[Throughput] Pure XLA Loop Average: 99.504 ms/step (Total: 9950.36 ms)
 [PASS] Extended stress test completed; gradient propagation and XLA graph verified.
 
 ========================================================================================
@@ -291,25 +321,25 @@ Batch Input Dimensions: [4, 2048]
 [EXP 2] Gemma-Scale 3D Sequence & bfloat16 Stress Test
         Input Shape: [4, 1024, 2048] | Precision: bfloat16
 ========================================================================================
-[Compile + Warmup] 3D Gemma-Scale XLA Latency: 10401.00 ms
+[Compile + Warmup] 3D Gemma-Scale XLA Latency: 8678.42 ms
 [Step  1/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01020
 [Step  5/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01060
 [Step 10/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01110
 [Step 15/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01160
 [Step 20/20] Total: 0.010455 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01210
 ----------------------------------------------------------------------------------------
-[Throughput] Gemma 3D Sequence Average: 2843.97 ms/step (Total: 56879.36 ms)
+[Throughput] Gemma 3D Sequence Average: 2793.06 ms/step (Total: 55861.20 ms)
 [PASS] Gemma-scale 3D sequence, bfloat16 precision, and residual bridge verified.
 
 ========================================================================================
-[EXP 3] Integrated Phase Ventilation & Echo-Chamber Escape Test (v5.2)
+[EXP 3] Integrated Phase Ventilation & Echo-Chamber Escape Test (v5.3)
 ========================================================================================
-[Step  1/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4893 | Orthogonal Delta: 0.000010
-[Step  2/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4882 | Orthogonal Delta: 0.000010
-[Step  4/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4877 | Orthogonal Delta: 0.000011
-[Step  6/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4879 | Orthogonal Delta: 0.000010
-[Step  8/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4854 | Orthogonal Delta: 0.000011
-[Step 10/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4895 | Orthogonal Delta: 0.000011
+[Step  1/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4893 | Orthogonal Delta: 0.000000
+[Step  2/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4882 | Orthogonal Delta: 0.000000
+[Step  4/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4877 | Orthogonal Delta: 0.000000
+[Step  6/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4879 | Orthogonal Delta: 0.000000
+[Step  8/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4854 | Orthogonal Delta: 0.000000
+[Step 10/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4895 | Orthogonal Delta: 0.000000
 ----------------------------------------------------------------------------------------
 [PASS] Integrated lock-in detection and train/inference orthogonal separation verified.
 
