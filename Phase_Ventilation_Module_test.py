@@ -1,6 +1,6 @@
 #직교 섭동 및 고착 감지 JAX 커널 코드 작성 (CR_egregore_jax_test_v5.py에 바로 꽂아 넣을 수 있는 무분기 JAX 함수 구현)
 # jax-softmax-bypass 저장소와 통합 및 젬마 분기변화 사용 모듈 예시
-
+# 5.1버전에 결합완료
 
 import jax
 import jax.numpy as jnp
