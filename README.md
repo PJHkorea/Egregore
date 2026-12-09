@@ -6,6 +6,11 @@
 
 ---
 
+> **Why Topo-Geometric Routing? (For ML Engineers):**  
+> Unlike discrete MoE routing or unconstrained residual layers that suffer from XLA branch stalls, gradient spikes, and representation collapse, **Egregore** replaces hard branching with continuous **Sphere–Torus manifold interpolation** and an **adaptive variance-aware residual gate** (Schrödinger-Casimir filter). This guarantees strictly unit-norm ($L_2 = 1.0$), noise-suppressed latent representations in a single branchless XLA kernel.
+
+---
+
 ## 1. Architectural Overview
 
 `CR_egregore_jax_test_v2.py` is a zero-branch, stateless JAX/Optax re-implementation of a Riemannian manifold morphing and Schrödinger-Casimir notch filtering layer. It eliminates XLA graph fragmentation, host-side Python tracing overhead, and optimizer momentum distortion observed in the initial `v1` baseline (`CR_egregore_jax_test.py`).
