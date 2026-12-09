@@ -1,4 +1,4 @@
-# Egregore: Pure JAX Stateless Topo-Geometric Engine (v5.1)
+# Egregore: Pure JAX Stateless Topo-Geometric Engine (v5.2)
 
 > **Related Modules & Roadmap**
 > - Kernel Modularization: [PJHkorea/homeostasis-kernel](https://github.com)
@@ -13,7 +13,7 @@
 
 ## 1. Architectural Overview
 
-`CR_egregore_jax_test_v5_1_ventilation.py` is a zero-branch, stateless JAX/Optax implementation of a Riemannian manifold morphing, Schrödinger-Casimir notch filtering, and orthogonal phase ventilation engine. Building upon `v5` (`CR_egregore_jax_test_v5.py`, 2048D `bfloat16` Gemma residual bridge), `v5.1` integrates a compile-time-gated Gram-Schmidt orthogonal explorer (`execute_orthogonal_phase_ventilation`) that prevents directional lock-in during training while incurring zero overhead (`0.000000` delta) during inference.
+`CR_egregore_jax_test_v5_2_ventilation.py` is a zero-branch, stateless JAX/Optax implementation of a Riemannian manifold morphing, Schrödinger-Casimir notch filtering, and orthogonal phase ventilation engine. Building upon `v5.1` (`CR_egregore_jax_test_v5_1_ventilation.py`, compile-time-gated Gram-Schmidt orthogonal explorer with `0.000000` inference overhead), `v5.2` introduces **origin-preserving 3-RMS soft-clipping** (`obs_rms`) inside `execute_adaptive_topology_gating` to suppress anisotropic LLM massive activation outliers without erasing isotropic spherical DC components.
 
 ### Pipeline Execution Graph
 ```text
@@ -21,10 +21,10 @@ Pretrained LLM Hidden Stream [B, T, D] (bfloat16)
   │
   ├───────────────────────────────────────────────────────────────────┐ (Identity Residual Path)
   ▼                                                                   │
-Topo-Geometric Branchless XLA Kernel (CR_egregore_jax_test_v5_1_ventilation.py)
-  ├─► 1D GEMV Topology Gating (Torus Cosine Sim + Sigmoid) ──► Sphere ↔ Torus Morphing
-  ├─► Residual Hypernetwork (bfloat16 GEMM + FP32 LayerNorm) ► Bounded Perturbation
-  └─► Schrödinger-Casimir Filter (Reshape-Free Curvature) ───► Purified Perturbation
+Topo-Geometric Branchless XLA Kernel (CR_egregore_jax_test_v5_2_ventilation.py)
+  ├─► 3-RMS Soft-Clipped 1D GEMV Gating (Torus Sim + Sigmoid) ► Sphere ↔ Torus Morphing
+  ├─► Residual Hypernetwork (bfloat16 GEMM + FP32 LayerNorm) ─► Bounded Perturbation
+  └─► Schrödinger-Casimir Filter (Reshape-Free Curvature) ────► Purified Perturbation
         │                                                             │
         ▼                                                             │
   [Stage 6.5] Orthogonal Phase Ventilation (Gram-Schmidt 90° Explorer; XLA-DCE bypassed if inference)
@@ -45,10 +45,11 @@ Topo-Geometric Branchless XLA Kernel (CR_egregore_jax_test_v5_1_ventilation.py)
 ```
 
 ---
-## 2. Core Engineering Decisions (v1 → v5.1 Evolution)
+## 2. Core Engineering Decisions (v1 → v5.2 Evolution)
 
-| Component | Legacy Baseline (`v1`–`v4`) | Current Architecture (`v5.1`) | Technical Rationale |
+| Component | Legacy Baseline (`v1`–`v5.1`) | Current Architecture (`v5.2`) | Technical Rationale |
 | :--- | :--- | :--- | :--- |
+| **LLM Outlier Defense (`v5.2`)** | Unbounded raw norm in gating (`v1`–`v5.1`, signal masking under `+85.0` spikes) | **Origin-Preserving 3-RMS Soft-Clipping** (`3σ_rms · tanh(x / 3σ_rms)`) | Suppresses anisotropic LLM outlier channels without erasing isotropic spherical DC components; aligns with Gemma `RMSNorm`. |
 | **Echo-Chamber Escape (`v5.1`)** | Unbounded directional lock-in (`cos_sim → 1.0`) | **Gram-Schmidt Orthogonal Phase Ventilation** (`Stage 6.5`) | Projects random noise orthogonal to dominant manifold basis; prevents mode collapse without altering learned direction. |
 | **Inference Bypass (`v5.1`)** | Runtime conditional noise branch | **Static `is_training` flag + XLA Dead-Code Elimination** | Completely strips PRNG & Gram-Schmidt sub-graphs at compile time (`0.000000` delta) during inference. |
 | **LLM Integration (`v5`)** | Standalone `[B, D]` vector layer (`v3`) | **`apply_gemma_residual_bridge`** ($h + \lambda \cdot w_{\text{conserved}}$) | Preserves pretrained `RMSNorm` stream scale (`D=2048+`) without catastrophic forgetting. |
@@ -68,6 +69,7 @@ Topo-Geometric Branchless XLA Kernel (CR_egregore_jax_test_v5_1_ventilation.py)
 $$
 \Delta p = (u \times \text{lr}) + (p \times \text{wd} \times \text{wd-gate} \times \text{lr})
 $$
+
 
 ---
 ## 3. Empirical Verification & XLA Profiling Logs (`CR_egregore_jax_test_v5_1_ventilation.py`)
@@ -138,6 +140,34 @@ Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_th
 [Step  5/10] CosSim (Lock-in): 0.9102 | Lock-In Gate (Open Rate): 0.4670 | Orthogonal Vent Delta: 0.000010
 [Step 10/10] CosSim (Lock-in): 0.9102 | Lock-In Gate (Open Rate): 0.4674 | Orthogonal Vent Delta: 0.000011
 
+
+```
+### F. Gemma-Style Anisotropic Massive Outlier Saturation Check (`v5.2`)
+
+Evaluates `cos_sim`, `gate_score`, and `lock_in_gate` homeostasis under Gemma-style anisotropic massive activations (`+85.0` at channel `0`, `-70.0` at channel `128`) on `[B=2, T=128, D=2048]` `bfloat16` tensors.
+```text
+========================================================================================
+[EXP 4] Gemma-Style Anisotropic Massive Outlier Saturation Check (bfloat16)
+========================================================================================
+Config | Shape: (2, 128, 2048) | Precision: bfloat16 | Mode: is_training=True
+----------------------------------------------------------------------------------------
+1. Isotropic Baseline
+ ├─ Cosine Similarity (vs Torus) : +0.001320
+ ├─ Gate Score / Lock-in Gate    : 0.030884 / 0.000001
+ ├─ Conserved Weight L2 Norm     : 0.999999 (Target: 1.000000)
+ └─ Numerical Stability          : PASS (NaN/Inf: False, Safe Fail-Over)
+2. Anisotropic Outlier Stream
+ ├─ Cosine Similarity (vs Torus) : +0.002396
+ ├─ Gate Score / Lock-in Gate    : 0.031128 / 0.000001
+ ├─ Conserved Weight L2 Norm     : 0.999999 (Target: 1.000000)
+ └─ Numerical Stability          : PASS (NaN/Inf: False, Safe Fail-Over)
+3. Torus Signal + Massive Outliers
+ ├─ Cosine Similarity (vs Torus) : +0.100098
+ ├─ Gate Score / Lock-in Gate    : 0.049561 / 0.000005
+ ├─ Conserved Weight L2 Norm     : 0.999999 (Target: 1.000000)
+ └─ Numerical Stability          : PASS (NaN/Inf: False, Safe Fail-Over)
+----------------------------------------------------------------------------------------
+[PASS] Gemma-style anisotropic massive outlier saturation check completed.
 ```
 
 #### Diagnostic Takeaways
@@ -146,6 +176,7 @@ Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_th
 3. **Sharper Phase Separation & OOD Homeostasis (`v4`/`v5`)**: Activating differentiable `L_Curvature` and binary `Casimir` entropy (`0.0194`) tightened isotropic Sphere suppression (`0.0994 → 0.0460`) and improved unseen Gaussian OOD noise absorption by **2.1x** (`0.0900 → 0.0424`) while preserving unit norm (`L2 = 0.999999`).
 4. **Gemma-Scale `bfloat16` Residual Stability**: On 3D sequences (`[4, 1024, 2048]`, `bfloat16`), `apply_gemma_residual_bridge` smoothly ramped the residual injection scale (`0.01020 → 0.01210`) with zero `NaN`/underflow events.
 5. **Echo-Chamber Detection & Zero-Cost Inference Bypass (`v5.1`)**: `execute_orthogonal_phase_ventilation` stayed dormant (`0.00183`) under normal cosine dispersion (`0.50`), opened smoothly (`0.4681 → 0.73438`) as directional similarity approached/exceeded `0.92`, maintained `bfloat16` orthogonality (`cos_sim = 0.0104` $\approx 90^\circ$), and stripped all PRNG/projection ops at compile time (`0.000000` delta) when `is_training=False`.
+6. **Anisotropic LLM Outlier Resilience (`v5.2`)**: Origin-preserving 3-RMS soft-clipping in `execute_adaptive_topology_gating` prevents massive activation spikes (`+85.0` / `-70.0`) from triggering false-positive gate saturation (`Gate: 0.0311`, `Lock-in: 0.000001`), preserves `L2 = 0.999999` energy conservation in `bfloat16`, and restores directional torus sensitivity (`+0.019` → `+0.1001`, 5.2x recovery) without altering baseline spherical/toroidal bifurcation (`0.0461 vs. 0.9674`).
 
 ---
 
