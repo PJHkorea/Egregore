@@ -41,12 +41,14 @@ Observer State [B, D]
 | **Telemetry Isolation** | Unbounded auxiliary tensors | Explicit `jax.lax.stop_gradient` on all loss/metric artifacts | Severs unreferenced autograd graphs to prevent HBM retention leaks. |
 
 ### Algebraic Sign Synchronization Spec
-`optax.adam` returns update vectors (u) pre-scaled with the negative gradient direction (`params = params + updates`). To align weight decay shrinkage with this trajectory without sign inversion, the decoupled update is formulated additively:
 
+`optax.adam` returns update vectors ($u$) pre-scaled with the negative gradient direction (`params = params + updates`). To align weight decay shrinkage with this trajectory without sign inversion, the decoupled update is formulated additively:
 
 $$
-\Delta p = (u \times \text{lr}) + (p \times \text{wd} \times \text{wd\_gate} \times \text{lr})
+\Delta p = (u \times \text{lr}) + (p \times \text{wd} \times \text{wd-gate} \times \text{lr})
 $$
+
+
 
 
 ---
