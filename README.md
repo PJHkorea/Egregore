@@ -71,7 +71,8 @@ Verifies static tracing integrity, non-blocking `.block_until_ready()` host-devi
 ```
 * **Casimir Term (`-0.000000`)**: Expected behavior. `notch_filter["projector_weight"]` projects `[B, 128] -> [B, 1]` to broadcast a scalar transmission coefficient; `jax.nn.log_softmax` over a 1D axis evaluates to `0.0` (floating-point negative zero under `:.6f`).
 
-### B. 100-Step Gradient Propagation & XLA Throughput Stress Test
+### B. 100-Step Gradient Propagation & XLA Throughput Stress Test • (CR_egregore_jax_v2_stress_test.py)
+
 Evaluated with dynamic per-step PRNG batch injection (`backbone_lr=5e-3`, `gate_lr=1e-3`, `Batch: [4, 128]`).
 
 ```text
