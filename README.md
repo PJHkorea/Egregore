@@ -302,7 +302,7 @@ Batch Input Dimensions: [4, 2048]
 [PASS] Gemma-scale 3D sequence, bfloat16 precision, and residual bridge verified.
 
 ========================================================================================
-[EXP 3] Integrated Phase Ventilation & Echo-Chamber Escape Test (v5.1)
+[EXP 3] Integrated Phase Ventilation & Echo-Chamber Escape Test (v5.2)
 ========================================================================================
 [Step  1/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4893 | Orthogonal Delta: 0.000010
 [Step  2/10] CosSim (Lock-In): 0.9180 | Ventilation Gate: 0.4882 | Orthogonal Delta: 0.000010
