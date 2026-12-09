@@ -245,10 +245,10 @@ SleepReplayBufferManager.yield_sleep_batches(batch_size)
 
 ---
 
-### CR_egregore_jax_test_v5_1_ventilation.py
+### CR_egregore_jax_test_v5_2_ventilation.py
 ```text
 ========================================================================================
-[INIT] Egregore Advanced Engine: Pure JAX Stateless Architecture (v5.1 Ventilation)
+[INIT] Egregore Advanced Engine: Pure JAX Stateless Architecture (v5.2 Ventilation)
 ========================================================================================
 Initial Gate Config -> Alpha: 5.00, Eta: 0.6911
 Batch Input Dimensions: [4, 2048]
