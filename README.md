@@ -107,7 +107,7 @@ Evaluated on a dual-distribution batch (`Sphere` isotropic perturbations vs. `To
 [Step 120/150] Task: 0.000005 | Casimir: 0.0194 | Gate(Sphere): 0.0420 vs Gate(Torus): 0.9648 | Alpha: 6.37, Eta: 0.4761
 [Step 150/150] Task: 0.000005 | Casimir: 0.0194 | Gate(Sphere): 0.0460 vs Gate(Torus): 0.9675 | Alpha: 6.60, Eta: 0.4757
 ----------------------------------------------------------------------------------------
-🛡️ [OOD 순수 가우시안 노이즈 방어 결과] Gate Score: 0.0424 (0=Sphere 흡수) | L2 Norm: 0.999999
+🛡️ [OOD Pure Gaussian Noise Defense] Gate Score: 0.0424 (0=Sphere Absorption) | L2 Norm: 0.999999
 ```
 
 ### D. Gemma-Scale 3D Sequence & `bfloat16` Residual Bridge Stress Test
@@ -121,7 +121,7 @@ Evaluated on full 3D transformer hidden tensors (`[B=4, T=1024, D=2048]`, `4,096
 [Step 15/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01160
 [Step 20/20] Total: 0.010455 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01210
 ----------------------------------------------------------------------------------------
-⚡ [Gemma 3D 시퀀스] 평균 처리 속도: 2783.39 ms/step (총 55667.80 ms)
+⚡ [Gemma 3D Sequence] Average Throughput: 2783.39 ms/step (Total: 55667.80 ms)
 ```
 
 ### E. Orthogonal Phase Ventilation & Echo-Chamber Escape (`Phase_Ventilation_Module_test.py` & `v5.1`)
@@ -129,14 +129,15 @@ Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_th
 
 ```text
 # 1. Standalone Unit Verification (Phase_Ventilation_Module_test.py)
-1. [게이트 작동] 정상 상태(cos=0.50) Gate: 0.00183 | 고착 상태(cos=0.99) Gate: 0.73438
-2. [직교성 검증] 주입된 섭동과 지배적 위상 간 코사인 유사도 (0.0에 가까울수록 완벽한 90도): 0.010405
-3. [추론 우회 검증] is_training=False 시 원본 텐서 변형 오차 (0.0이어야 함): 0.000000
+1. [Gate Activation] Normal (cos=0.50) Gate: 0.00183 | Lock-in (cos=0.99) Gate: 0.73438
+2. [Orthogonality Check] Cosine similarity between perturbation and dominant anchor (0.0 = exact 90°): 0.010405
+3. [Inference Bypass Check] Tensor delta when is_training=False (must be 0.0): 0.000000
 
 # 2. Integrated Training Loop Verification (CR_egregore_jax_test_v5_1_ventilation.py)
-[Step  1/10] CosSim(고착도): 0.9102 | Lock-In Gate(개방률): 0.4681 | Orthogonal Vent Delta: 0.000011
-[Step  5/10] CosSim(고착도): 0.9102 | Lock-In Gate(개방률): 0.4670 | Orthogonal Vent Delta: 0.000010
-[Step 10/10] CosSim(고착도): 0.9102 | Lock-In Gate(개방률): 0.4674 | Orthogonal Vent Delta: 0.000011
+[Step  1/10] CosSim (Lock-in): 0.9102 | Lock-In Gate (Open Rate): 0.4681 | Orthogonal Vent Delta: 0.000011
+[Step  5/10] CosSim (Lock-in): 0.9102 | Lock-In Gate (Open Rate): 0.4670 | Orthogonal Vent Delta: 0.000010
+[Step 10/10] CosSim (Lock-in): 0.9102 | Lock-In Gate (Open Rate): 0.4674 | Orthogonal Vent Delta: 0.000011
+
 ```
 
 #### Diagnostic Takeaways
