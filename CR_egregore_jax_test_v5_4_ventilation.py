@@ -1,5 +1,5 @@
 # Copyright (c) 2026 PJHkorea. All rights reserved.
-# Pure JAX/Optax stateless topo-geometric acceleration engine (v5.3).
+# Pure JAX/Optax stateless topo-geometric acceleration engine (v5.4).
 
 import time
 import jax
@@ -454,7 +454,6 @@ def execute_orthogonal_phase_ventilation(
     return jnp.astype(ventilated_fp32, out_dtype), jnp.astype(lock_in_gate, input_dtype)
 
 
-
 @jax.jit(static_argnames=("config", "is_training"))
 def execute_production_energy_parity_layer(
     observer_state: jax.Array,
@@ -468,7 +467,7 @@ def execute_production_energy_parity_layer(
     Master branchless XLA kernel orchestrating:
     1. Torus-aligned adaptive topology gating & Sphere-Torus manifold interpolation
     2. Residual hypernetwork perturbation generation & Schrodinger-Casimir filtering
-    3. Gram-Schmidt orthogonal phase ventilation (Stage 6.5, bypassed at inference)
+    3. Gram-Schmidt orthogonal phase ventilation (Stage 6.5, fused in FP32)
     4. Strict unit-norm (L2 = 1.0) energy conservation normalization in FP32
     5. Dual-path telemetry separation (differentiable diff_metrics vs. stop_gradient metrics)
     """
@@ -502,19 +501,19 @@ def execute_production_energy_parity_layer(
     # 6. Combine interpolated manifold state with purified residual perturbation
     final_latent_space = morphed_topology + purified_perturbation
 
-    # 6.5. Branchless Gram-Schmidt orthogonal phase ventilation (echo-chamber escape)
-    final_latent_space, lock_in_gate = execute_orthogonal_phase_ventilation(
+    # 6.5. Branchless Gram-Schmidt orthogonal phase ventilation (keep FP32 for Stage 7)
+    final_latent_fp32, lock_in_gate = execute_orthogonal_phase_ventilation(
         current_latent=final_latent_space,
         dominant_anchor=morphed_topology,
         cos_sim=cos_sim,
         rng_key=rng_key,
         config=config,
         is_training=is_training,
+        return_fp32=True,
     )
 
-    # 7. Strict L2 = 1.0 energy conservation normalization in FP32
+    # 7. Strict L2 = 1.0 energy conservation normalization directly in FP32
     target_feature_axis = -1
-    final_latent_fp32 = jnp.astype(final_latent_space, jnp.float32)
     final_space_l2_norms = jnp.linalg.norm(final_latent_fp32, axis=target_feature_axis, keepdims=True)
     conserved_weights_fp32 = final_latent_fp32 / (final_space_l2_norms + safety_eps)
     conserved_weights = jnp.astype(conserved_weights_fp32, input_dtype)
@@ -539,6 +538,7 @@ def execute_production_energy_parity_layer(
     }
 
     return conserved_weights, morphed_topology, diff_metrics, metrics
+
 
 @jax.jit(static_argnames=("config", "is_training"))
 def apply_gemma_residual_bridge(
@@ -663,7 +663,7 @@ def run_enterprise_initialization_profile(
 ) -> Tuple[int, int]:
     """Logs initial topology gate parameters and input batch dimensions prior to XLA compilation."""
     print("=" * 88)
-    print("[INIT] Egregore Advanced Engine: Pure JAX Stateless Architecture (v5.3 Ventilation)")
+    print("[INIT] Egregore Advanced Engine: Pure JAX Stateless Architecture (v5.4 Ventilation)")
     print("=" * 88)
 
     batch_size = 4
@@ -1062,7 +1062,6 @@ def run_gemma_scale_bridge_test(
     print(f"[Throughput] Gemma 3D Sequence Average: {t_loop_ms / num_steps:.2f} ms/step (Total: {t_loop_ms:.2f} ms)")
     print("[PASS] Gemma-scale 3D sequence, bfloat16 precision, and residual bridge verified.")
 
-
 # ====================================================================
 # [Experiment 3: Integrated Phase Ventilation & Echo-Chamber Escape]
 # ====================================================================
@@ -1099,7 +1098,7 @@ def run_integrated_ventilation_escape_test(num_steps: int = 10, log_interval: in
     }
 
     print("\n" + "=" * 88)
-    print("[EXP 3] Integrated Phase Ventilation & Echo-Chamber Escape Test (v5.3)")
+    print("[EXP 3] Integrated Phase Ventilation & Echo-Chamber Escape Test (v5.4)")
     print("=" * 88)
 
     for step in range(1, num_steps + 1):
@@ -1109,7 +1108,25 @@ def run_integrated_ventilation_escape_test(num_steps: int = 10, log_interval: in
         micro_noise = jax.random.normal(k_noise, (batch_size, seq_len, hidden_dim), dtype=target_dtype) * 0.01
         locked_input = jnp.broadcast_to(torus_anchor, (batch_size, seq_len, hidden_dim)) + micro_noise
 
-        # 2. Training pass (is_training=True, rng_key active -> orthogonal ventilation enabled)
+        # 2. Core parity layer passes (measure unit-norm conserved_weights delta directly)
+        w_train, _, _, _ = execute_production_energy_parity_layer(
+            observer_state=locked_input,
+            master_params=params,
+            static_anchors=static_anchors,
+            config=config,
+            rng_key=k_vent,
+            is_training=True,
+        )
+        w_infer, _, _, _ = execute_production_energy_parity_layer(
+            observer_state=locked_input,
+            master_params=params,
+            static_anchors=static_anchors,
+            config=config,
+            rng_key=k_vent,
+            is_training=False,
+        )
+
+        # 3. Full residual bridge passes (verify end-to-end non-destructive injection)
         out_train, _, _, metrics_train = apply_gemma_residual_bridge(
             gemma_hidden_state=locked_input,
             master_params=params,
@@ -1118,8 +1135,6 @@ def run_integrated_ventilation_escape_test(num_steps: int = 10, log_interval: in
             rng_key=k_vent,
             is_training=True,
         )
-
-        # 3. Inference pass (is_training=False -> compile-time bypass, zero exploration delta)
         out_infer, _, _, _ = apply_gemma_residual_bridge(
             gemma_hidden_state=locked_input,
             master_params=params,
@@ -1132,7 +1147,12 @@ def run_integrated_ventilation_escape_test(num_steps: int = 10, log_interval: in
         if step % log_interval == 0 or step == 1:
             cos_val = float(jnp.mean(metrics_train["cosine_similarity"]).block_until_ready())
             lock_gate_val = float(jnp.mean(metrics_train["lock_in_gate"]).block_until_ready())
-            vent_delta = float(
+            core_vent_delta = float(
+                jnp.mean(
+                    jnp.abs(jnp.astype(w_train, jnp.float32) - jnp.astype(w_infer, jnp.float32))
+                )
+            )
+            bridge_vent_delta = float(
                 jnp.mean(
                     jnp.abs(jnp.astype(out_train, jnp.float32) - jnp.astype(out_infer, jnp.float32))
                 )
@@ -1142,11 +1162,13 @@ def run_integrated_ventilation_escape_test(num_steps: int = 10, log_interval: in
                 f"[Step {step:2d}/{num_steps}] "
                 f"CosSim (Lock-In): {cos_val:.4f} | "
                 f"Ventilation Gate: {lock_gate_val:.4f} | "
-                f"Orthogonal Delta: {vent_delta:.6f}"
+                f"Core Delta: {core_vent_delta:.6f} | "
+                f"Bridge Delta: {bridge_vent_delta:.6f}"
             )
 
     print("-" * 88)
     print("[PASS] Integrated lock-in detection and train/inference orthogonal separation verified.")
+
 
 def execute_main_production_entry() -> None:
     """Initializes stateless parameters and runs the 3-step sanity verification pipeline."""
