@@ -976,24 +976,34 @@ def execute_enterprise_training_step(
     )
     
     # 3. 계산된 전역 노름에 기반하여 그래디언트 클리핑(Gradient Clipping) 스케일 팩터 산출
-    # [EN] 3. Calculate Gradient Clipping scale factors based on the computed global norm
     clip_scale = jnp.minimum(1.0, max_norm_limit / (global_grad_norm + 1e-7))
     
-    # PyTree 구조 전역에 정적 매핑(jax.tree_util.tree_map)을 수행하여 기울기 폭발 제어
-    # [EN] Execute static mapping (jax.tree_util.tree_map) across the entire PyTree structure to control gradient explosion
+    # PyTree 구조 전역에 정적 매핑을 수행하여 기울기 폭발 제어
     clipped_grads = jax.tree_util.tree_map(lambda g: g * clip_scale, grads)
     
-    # 4. 수정된 그래디언트를 옵티마이저 내부 상태로 전파하여 가중치 업데이트 델타 산출 (5세대 MUX 수치 정합성 완벽 합치)
-    # [EN] 4. Propagate the modified gradients into the internal optimizer state to calculate weight update deltas (Perfect match with 5th-gen MUX specs)
+    # 4. 수정된 그래디언트를 옵티마이저 내부 상태로 전파하여 가중치 업데이트 델타 산출
     updates, new_opt_state = optimizer.update(clipped_grads, opt_state, params)
     new_params = optax.apply_updates(params, updates)
     
     return new_params, new_opt_state, total_loss, aux_outputs
 
 
+def run_pure_3step_simulation(
+    rng_key: jax.Array,
+    config: Dict[str, Any],
+    params: Dict[str, Any]
+):
+    """3단계 순수 JAX 가속 학습 루프를 구동하고 비블로킹 동기화 무결성을 검증합니다."""
+    
+    # 1. 정적 앵커 및 실행 환경 초기화 프로파일 추출
+    batch_size, spatial_dim = run_enterprise_initialization_profile(config, params["gate"])
+    safety_eps = config.get("backpropagation_safety_epsilon", 1e-7)
+    
+    sphere_anchor = build_spherical_manifold_base(spatial_dim)
+    torus_anchor = build_toroidal_manifold_base(spatial_dim, config)
+    static_anchors = (sphere_anchor, torus_anchor)
 
-    # 2. [KR] 5세대 완전 통제형 실리콘 MUX 최적화 인프라 및 단일 클로저 손실 함수 인스턴스화
-    #    [EN] Instantiate the 5th-Gen Pure Numerical Silicon MUX infrastructure and single closure loss function
+    # 2. 5세대 완전 통제형 실리콘 MUX 최적화 인프라 및 단일 클로저 손실 함수 인스턴스화
     optimizer = configure_enterprise_silicon_mux_optimizer(
         backbone_lr=1e-4,
         gate_lr=1e-6,
@@ -1005,34 +1015,24 @@ def execute_enterprise_training_step(
     loss_fn_compiled = create_pure_step_loss_function(static_anchors, config)
     
     print("-" * 88)
-
-
     
     # 3. 데이터 학습 및 파라미터 업데이트 마스터 루프 가동
-    # [EN] 3. Activate the data training and parameter update master loop
     for epoch in range(3):
-        # 무상태성 난수 생성을 위한 키 분할 수행
-        # [EN] Perform stateless random number generation via key splitting
         rng_key, subkey = jax.random.split(rng_key)
         batch_size = 4
         
         # 4. 가상 배치 입력 데이터 생성 및 수치 안정성 기반 L2 단위 정규화
-        # [EN] 4. Generate virtual batch input data and execute numerical stability-based unit L2 normalization
         raw_batch = jax.random.normal(subkey, (batch_size, spatial_dim))
         batch_norms = jnp.linalg.norm(raw_batch, axis=-1, keepdims=True)
         observer_batch = raw_batch / (batch_norms + safety_eps)
         
-        # 5. XLA 정적 컴파일 궤적을 따르는 비블로킹(Non-blocking) 학습 스텝 실행
-        # [EN] 5. Execute non-blocking training steps aligned with the XLA static compilation trajectory
+        # 5. XLA 정적 컴파일 궤적을 따르는 비블로킹 학습 스텝 실행
         params, opt_state, total_loss, aux = execute_enterprise_training_step(
             params, opt_state, observer_batch, optimizer, loss_fn_compiled
         )
         task_loss, topo_loss, topo_artifacts = aux
         
-        # [인프라 최적화] 콘솔 화면 출력 직전 동기화 락 해제 및 안전한 호스트(Host) 스칼라 데이터 전환
-        # .block_until_ready()와 float() 변환 트리를 결합하여 가속기 내부 연산 파이프라인의 블로킹 병목 원천 제어
-        # [EN] [Infra Optimization] Release the synchronization lock and execute safe Host-side scalar data casting immediately prior to console printing
-        # Combine explicit float() casting with .block_until_ready() trees to fundamentally control blocking bottlenecks within the accelerator-native execution pipeline
+        # 인프라 최적화: 콘솔 화면 출력 직전 동기화 락 해제 및 안전한 호스트 스칼라 데이터 전환
         clean_total = float(total_loss.block_until_ready())
         clean_task = float(task_loss.block_until_ready())
         clean_topo = float(topo_loss.block_until_ready())
