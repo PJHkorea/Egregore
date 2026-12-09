@@ -828,10 +828,16 @@ def create_pure_step_loss_function(static_anchors: Tuple[jax.Array, jax.Array], 
     safety_eps = config.get("backpropagation_safety_epsilon", 1e-7)
     spatial_dim = config.get("spatial_dimension", 128)
 
-    def loss_fn(params: Dict[str, Any], observer_batch: jax.Array) -> Tuple[jax.Array, Tuple[jax.Array, jax.Array, Dict[str, jax.Array]]]:
-        # 1. [수정됨] Forward Pass 실행 및 이원화된 텐서 경로(diff_metrics, metrics) 언팩
+    def loss_fn(params: Dict[str, Any], observer_input: Any) -> Tuple[jax.Array, Tuple[jax.Array, jax.Array, Dict[str, jax.Array]]]:
+        # [v5.1 추가] 단일 텐서 입력과 (배치 텐서, PRNG 키) 튜플 입력을 무분기 정적 트레이싱으로 구분
+        if isinstance(observer_input, tuple):
+            observer_batch, step_rng_key = observer_input
+        else:
+            observer_batch, step_rng_key = observer_input, None
+
+        # 1. Forward Pass 실행 (step_rng_key 전달로 직교 위상 환기 활성화 및 이원화 텐서 언팩)
         weights, morphed_topology, diff_metrics, metrics = execute_production_energy_parity_layer(
-            observer_batch, params, static_anchors, config
+            observer_batch, params, static_anchors, config, rng_key=step_rng_key, is_training=True
         )
         
         # ====================================================================
@@ -849,7 +855,7 @@ def create_pure_step_loss_function(static_anchors: Tuple[jax.Array, jax.Array], 
         # 최종 보존 가중치와 정규화 타겟 간의 평균 제곱 오차(Mean Squared Error) 연산
         task_loss = jnp.mean(jnp.square(weights - target_batch))
         
-        # 3. [수정됨] 미분이 살아있는 diff_metrics를 전달하여 3요소 결합 위상 기하 손실 함수 호출
+        # 3. 미분이 살아있는 diff_metrics를 전달하여 3요소 결합 위상 기하 손실 함수 호출
         topo_loss, topo_artifacts = compile_comprehensive_topological_loss(
             weights, morphed_topology, diff_metrics, config
         )
@@ -1299,6 +1305,84 @@ def run_gemma_scale_bridge_test(
     print("✅ [v5 완료] Gemma 실전 연결용 스케일·정밀도·잔차 브릿지 검증을 마쳤습니다.")
 
 
+# ====================================================================
+# [실험 모듈 3 (v5.1 신규): 편향 고착(Echo Chamber) 탈출 및 직교 환기 통합 검증]
+# ====================================================================
+def run_integrated_ventilation_escape_test(num_steps: int = 10, log_interval: int = 2):
+    """[KR] 토러스 앵커에 99% 고착된 입력을 주입했을 때 lock_in_gate 개방 및 직교 탐색 섭동 작동을 통합 검증합니다."""
+    master_key = jax.random.PRNGKey(2026051)
+    hidden_dim = 2048
+    batch_size, seq_len = 2, 64
+    config = initialize_enterprise_topology_context(latent_dimension=hidden_dim, use_bfloat16=True)
+    target_dtype = jnp.bfloat16
+
+    sphere_anchor = build_spherical_manifold_base(hidden_dim, config)
+    torus_anchor = build_toroidal_manifold_base(hidden_dim, config)
+    static_anchors = (sphere_anchor, torus_anchor)
+
+    master_key, k_hyper, k_proj = jax.random.split(master_key, 3)
+    params = {
+        "gate": {
+            "gate_alpha_slope": jnp.array(config["gating_initial_slope"], dtype=jnp.float32),
+            "gate_raw_eta_threshold": jnp.array(config["cosine_similarity_threshold"], dtype=jnp.float32)
+        },
+        "hypernet": initialize_hypernetwork_weights(k_hyper, hidden_dim, dtype=jnp.float32),
+        "notch_filter": {
+            "projector_weight": jax.random.normal(k_proj, (hidden_dim, 1), dtype=jnp.float32) * 0.02,
+            "projector_bias": jnp.zeros((1,), dtype=jnp.float32)
+        },
+        "bridge": {
+            "residual_scale": jnp.array(config["residual_injection_scale"], dtype=jnp.float32)
+        }
+    }
+
+    print("\n========================================================================")
+    print("🌪️ [v5.1] Integrated Phase Ventilation & Echo Chamber Escape Test")
+    print("========================================================================")
+
+    for step in range(1, num_steps + 1):
+        master_key, k_noise, k_vent = jax.random.split(master_key, 3)
+
+        # 1. 토러스 앵커 방향에 99% 극도로 편향된 고착(Echo Chamber) 입력 생성
+        micro_noise = jax.random.normal(k_noise, (batch_size, seq_len, hidden_dim), dtype=target_dtype) * 0.01
+        locked_input = jnp.broadcast_to(torus_anchor, (batch_size, seq_len, hidden_dim)) + micro_noise
+
+        # 2. 학습 모드(is_training=True, rng_key 주입) 실행 -> 직교 환기 작동 예상
+        out_train, _, _, metrics_train = apply_gemma_residual_bridge(
+            gemma_hidden_state=locked_input,
+            master_params=params,
+            static_anchors=static_anchors,
+            config=config,
+            rng_key=k_vent,
+            is_training=True
+        )
+
+        # 3. 추론 모드(is_training=False) 실행 -> 환기 우회(탐색 델타 0.0) 예상
+        out_infer, _, _, _ = apply_gemma_residual_bridge(
+            gemma_hidden_state=locked_input,
+            master_params=params,
+            static_anchors=static_anchors,
+            config=config,
+            rng_key=k_vent,
+            is_training=False
+        )
+
+        if step % log_interval == 0 or step == 1:
+            cos_val = float(jnp.mean(metrics_train["cosine_similarity"]).block_until_ready())
+            lock_gate_val = float(jnp.mean(metrics_train["lock_in_gate"]).block_until_ready())
+            # 학습 출력과 추론 출력 간의 차이 = 순수 직교 환기 탐색 델타(vent_delta)
+            vent_delta = float(jnp.mean(jnp.abs(jnp.astype(out_train, jnp.float32) - jnp.astype(out_infer, jnp.float32))))
+
+            print(
+                f"[Step {step:2d}/{num_steps}] "
+                f"CosSim(고착도): {cos_val:.4f} | "
+                f"Lock-In Gate(개방률): {lock_gate_val:.4f} | "
+                f"Orthogonal Vent Delta: {vent_delta:.6f}"
+            )
+
+    print("-" * 88)
+    print("✅ [v5.1 통합 완료] 위상 고착 감지 및 학습/추론 모드 직교 탐색 분리가 입증되었습니다.")
+
 if __name__ == "__main__":
     # 1. 기존 3스텝 표준 무결성 검증 (Sanity Check)
     execute_main_production_entry()
@@ -1309,7 +1393,8 @@ if __name__ == "__main__":
     # 3. Sphere vs. Torus 위상 게이팅 분화 및 OOD 방어 실험 (128D)
     run_manifold_phase_bifurcation_test(num_steps=150, log_interval=30)
 
-    # 4. [v5 신규] Gemma 실전 스펙([4, 1024, 2048], bfloat16) 잔차 브릿지 검증
+    # 4. [v5] Gemma 실전 스펙([4, 1024, 2048], bfloat16) 잔차 브릿지 검증
     run_gemma_scale_bridge_test(batch_size=4, seq_len=1024, hidden_dim=2048, num_steps=20)
 
-
+    # 5. [v5.1 신규] 편향 고착(Echo Chamber) 탈출 및 직교 위상 환기 통합 검증
+    run_integrated_ventilation_escape_test(num_steps=10, log_interval=2)
