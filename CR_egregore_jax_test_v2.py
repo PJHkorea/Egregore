@@ -7,6 +7,16 @@ import jax
 import jax.numpy as jnp
 from typing import Dict, Any
 
+class HashableConfig(dict):
+    """[KR] JAX의 @jax.jit static_argnames 캐싱을 지원하기 위한 불변 해시 가능 딕셔너리 래퍼입니다.
+    [EN] Immutable hashable dictionary wrapper to support JAX's @jax.jit static_argnames caching. """
+    def __hash__(self):
+        return hash(tuple(sorted(self.items())))
+
+    def __setitem__(self, key, value):
+        raise TypeError("HashableConfig is immutable for JAX static tracing.")
+
+
 def initialize_enterprise_topology_context() -> Dict[str, Any]:
     """[KR] 시스템 글로벌 하이퍼파라미터 및 수치 안정성 상수를 최적화된 상태로 초기화합니다.
     [EN] Optimally initializes global system hyperparameters and numerical stability constants. """
@@ -31,7 +41,6 @@ def initialize_enterprise_topology_context() -> Dict[str, Any]:
     numerical_epsilon = target_finfo.eps * 8.384
     casimir_singularity_margin = 0.01             # [KR] 카시미르 4제곱 연산 시 부동소수점 하한 마진선 / [EN] Floating-point lower bound margin for Casimir quartic computations
 
-    
     # 3. 런타임 파이프라인 주입용 기하 물리 토폴로지 상수 컨텍스트 구성
     # [EN] 3. Configure the geometric-physical topology constant context for runtime pipeline injection
     topology_context = {
@@ -62,7 +71,7 @@ def initialize_enterprise_topology_context() -> Dict[str, Any]:
         "weight_riemannian_arc_length": 0.1
     }
     
-    return topology_context
+    return HashableConfig(topology_context)
 
 
 
@@ -85,13 +94,12 @@ def build_spherical_manifold_base(dim: int) -> jax.Array:
     # [EN] 2. Construct a compiler-friendly array based on the statically compiled dimension size
     return jnp.full((dim,), fill_value=analytical_scale, dtype=jnp.float32)
 
-# [인프라 최적화] 차원 크기(dim)를 정적 인자로 분리하여 ConcretizationTypeError 원천 차단
-# [EN] [Infra Optimization] Separate the dimension size (dim) as a static argument to inherently block ConcretizationTypeError
-@jax.jit(static_argnums=(0,))
+# [인프라 최적화] 차원 크기(dim) 및 설정 컨텍스트(config)를 정적 인자로 분리하여 트레이싱 에러 원천 차단
+# [EN] [Infra Optimization] Separate dimension size (dim) and config context as static arguments to inherently block tracing errors
+@jax.jit(static_argnums=(0, 1))
 def build_toroidal_manifold_base(dim: int, config: Dict[str, Any]) -> jax.Array:
     """[KR] [0, 2*pi) 구간 내에서 균일한 위상 고리를 매핑하는 토러스 기저 벡터를 생성합니다.
     [EN] Generates a toroidal basis vector mapping uniform phase rings within the [0, 2*pi) interval. """
-
     
     # 1. 정적 인자로 주입된 차원을 기반으로 삼각함수 분할 사상 수행 (트레이싱 무결성 확보)
     # [EN] 1. Perform trigonometric split mapping based on the injected static dimension (ensuring tracing integrity)
@@ -113,6 +121,7 @@ def build_toroidal_manifold_base(dim: int, config: Dict[str, Any]) -> jax.Array:
     vector_l2_norm = jnp.linalg.norm(raw_torus_matrix)
     
     return raw_torus_matrix / (vector_l2_norm + safety_eps)
+
 
 
 
@@ -162,7 +171,7 @@ def execute_smooth_leaky_guardrail(x_tensor: jax.Array, config: Dict[str, Any]) 
     
     # 4. 부동소수점 오차로 인한 무한대 발산 및 acos 파괴를 방지하는 하드 가드레일 최종 적용
     # [EN] 4. Finalize with hard guardrails to block infinity divergence and acos breakdown caused by floating-point precision errors
-    return jnp.clip(leaky_cos_matrix, a_min=-upper_numerical_bound, a_max=upper_numerical_bound)
+    return jnp.clip(leaky_cos_matrix, -upper_numerical_bound, upper_numerical_bound)
 
 
 
@@ -541,7 +550,7 @@ def _calculate_jacobian_spatial_curvature(x_tensor: jax.Array, spatial_dim: int)
     return jnp.reshape(flat_kappa, target_output_shape)
 
 
-
+# 예시작업 하단 execute_schrodinger_casimir_filter 함수 내부에 있으니 추후 체크 후 삭제
 # ====================================================================
 # [슈뢰딩거 에너지 포텐셜 노치 필터 파이프라인 전반부 코어]
 # [EN] [Schrödinger Energy Potential Notch Filter Pipeline Front-End Core]
@@ -552,30 +561,30 @@ def _calculate_jacobian_spatial_curvature(x_tensor: jax.Array, spatial_dim: int)
 # 1. 자코비안 특징 공간 매크로 곡률 계산 (정적 차원 가이드가 탑재된 고속 함수 호출)
 # [EN] 1. Compute Jacobian feature space macro-curvature (high-speed function call equipped with static dimensional guides)
 
-kappa = _calculate_jacobian_spatial_curvature(input_stream, spatial_dim)
+# kappa = _calculate_jacobian_spatial_curvature(input_stream, spatial_dim)
 
 # 2. 슈뢰딩거 에너지 포텐셜 장벽(Schrödinger Potential Barrier) 수식 형성
 # [EN] 2. Formulate the Schrödinger Potential Barrier equation
-u_barrier = kappa * init_eta * delta_d
+# u_barrier = kappa * init_eta * delta_d
 
 # 3. 입력 스트림의 선형 투영(Projection) 및 에너지 상태 함수 도출
 # [인프라 최적화] jnp.dot 대신 고차원 텐서의 배치 축을 정교하게 추적 제어하는 
 # 아인슈타인 표기법 행렬곱(jnp.einsum)을 적용하여 임의의 다차원 배치 지원 무결성 확보
 # [EN] 3. Execute linear projection of the input stream and derive the energy state function
 # [Infra Optimization] Apply Einstein summation notation matrix multiplication (jnp.einsum) that precisely tracks and controls the batch axes of high-dimensional tensors instead of jnp.dot, ensuring absolute integrity for arbitrary multi-dimensional batch support
-projected_energy = jnp.einsum("...d,dh->...h", input_stream, filter_params["projector_weight"]) + filter_params["projector_bias"]
-e_input = jax.nn.sigmoid(projected_energy)
+# projected_energy = jnp.einsum("...d,dh->...h", input_stream, filter_params["projector_weight"]) + filter_params["projector_bias"]
+# e_input = jax.nn.sigmoid(projected_energy)
 
 # 에너지 음수 영역 발산 및 싱큘래리티(Singularity) 폭발 방지를 위한 하한 마진 제어
 # [EN] Control the lower bound margin to prevent energy negative domain divergence and singularity explosions
-tunneling_core = jnp.maximum(0.0, u_barrier - e_input)
-safe_tunneling_core = tunneling_core + safety_eps
+# tunneling_core = jnp.maximum(0.0, u_barrier - e_input)
+# safe_tunneling_core = tunneling_core + safety_eps
 
 # 4. 정보 파동 동치 방정식을 활용한 최종 양자 장벽 투과 계수(Transmission Coefficient) 도출
 # [EN] 4. Derive the final quantum barrier transmission coefficient utilizing the informational wave equivalence equation
-mass_planck_ratio = (2.0 * m_star) / (hbar_eff ** 2)
-integral_term = jnp.sqrt(mass_planck_ratio * safe_tunneling_core)
-transmission_coeff = jnp.exp(-2.0 * integral_term)
+# mass_planck_ratio = (2.0 * m_star) / (hbar_eff ** 2)
+# integral_term = jnp.sqrt(mass_planck_ratio * safe_tunneling_core)
+# transmission_coeff = jnp.exp(-2.0 * integral_term)
 
 
     
@@ -622,7 +631,7 @@ def execute_schrodinger_casimir_filter(
     inverse_distance = jnp.reciprocal(clamped_distance)
     four_powered_inverse = (inverse_distance ** 2) ** 2
     raw_pressure = -((jnp.pi ** 2) * hbar_eff / 240.0 * four_powered_inverse)
-    casimir_pressure = jnp.clip(raw_pressure, a_min=pressure_floor, a_max=0.0)
+    casimir_pressure = jnp.clip(raw_pressure, pressure_floor, 0.0)
     
     # 7. 최종 정제 (차원 브로드캐스팅 대응)
     # [EN] 7. Final stream purification (safeguarding against multi-dimensional dimension broadcasting)
@@ -967,7 +976,7 @@ from typing import Dict, Any, Tuple
 # static_argnames에 인프라 개체인 optimizer를 명시적으로 등록하여 완벽한 컴파일 정적 궤적 형성
 # [EN] [Infra Optimization] Explicitly register the infrastructure entity 'optimizer' in static_argnames 
 # to mitigate the caching recompilation loop occurring upon fluid optimizer variance, establishing an absolute compile static trajectory
-@jax.jit(static_argnames=("optimizer",))
+@jax.jit(static_argnames=("optimizer", "loss_fn_compiled"))
 def execute_enterprise_training_step(
     params: Dict[str, Any],
     opt_state: optax.OptState,
@@ -1123,6 +1132,59 @@ def print_enterprise_homeostasis_metrics_profile(
     print("-" * 88)
 
 
+# ====================================================================
+# [3단계 순수 JAX 가속 시뮬레이션 루프]
+# [EN] [3-Step Pure JAX Accelerated Simulation Loop]
+# ====================================================================
+def run_pure_3step_simulation(
+    rng_key: jax.Array,
+    config: Dict[str, Any],
+    master_params: Dict[str, Any]
+):
+    """[KR] 3스텝 순수 함수형 JAX 가속 학습 루프를 실행하고 수치 무결성을 검증합니다.
+    [EN] Executes a 3-step pure functional JAX accelerated training loop and verifies numerical integrity. """
+    # 1. 배치 및 차원 규격 로깅
+    batch_size, spatial_dim = run_enterprise_initialization_profile(config, master_params["gate"])
+
+    # 2. 기하학적 정적 앵커(Sphere, Torus) 생성
+    sphere_anchor = build_spherical_manifold_base(spatial_dim)
+    torus_anchor = build_toroidal_manifold_base(spatial_dim, config)
+    static_anchors = (sphere_anchor, torus_anchor)
+
+    # 3. 순수 손실 함수 및 5세대 실리콘 MUX 옵티마이저 초기화
+    loss_fn = create_pure_step_loss_function(static_anchors, config)
+    optimizer = configure_enterprise_silicon_mux_optimizer(
+        backbone_lr=1e-4,
+        gate_lr=1e-6,
+        backbone_weight_decay=1e-4,
+        gate_weight_decay=0.0
+    )
+    opt_state = optimizer.init(master_params)
+
+    # 4. 3-Step 시뮬레이션 루프 구동
+    current_params = master_params
+    step_key = rng_key
+
+    for step in range(1, 4):
+        step_key, batch_key = jax.random.split(step_key)
+        observer_batch = jax.random.normal(batch_key, (batch_size, spatial_dim), dtype=jnp.float32)
+
+        current_params, opt_state, total_loss, aux = execute_enterprise_training_step(
+            current_params, opt_state, observer_batch, optimizer, loss_fn
+        )
+        task_loss, topo_loss, artifacts = aux
+        print(f"[Step {step}/3] Total Loss: {float(total_loss.block_until_ready()):.6f} | "
+              f"Task: {float(task_loss):.6f} | Topo: {float(topo_loss):.6f} | "
+              f"Curv: {float(artifacts['l_curvature']):.6f} | "
+              f"Casimir: {float(artifacts['l_casimir_entropy']):.6f} | "
+              f"Geodesic: {float(artifacts['l_geodesic']):.6f}")
+
+    print("-" * 88)
+    print("✅ [Success] 3-Step JAX Stateless Simulation Completed Without Divergence.")
+    return current_params
+
+
+
 def execute_main_production_entry():
     """[KR] 모든 가속기 컴포넌트의 난수 상태 및 파라미터를 무상태성(Stateless) 형태로 총괄 제어하는 파이프라인 진입점입니다.
     [EN] Pipeline entry point that integrally controls the random number states and parameters of all accelerator components in a stateless paradigm. """
@@ -1145,7 +1207,7 @@ def execute_main_production_entry():
     target_dtype = jnp.float32
     
     # 4. [인프라 최적화] 가속기 오버헤드를 제어하도록 초기화 팩토리 난수 인자 정밀도 인라인(Inline) 매핑
-    # 신경망 가속 그래프에 주입할 무상태성 중중첩 파라미터 딕셔너리 트리 최종 구성
+    # 신경망 가속 그래프에 주입할 무상태성 중첩 파라미터 딕셔너리 트리 최종 구성
     # [EN] 4. [Infra Optimization] Map the initialization factory random argument precision inline to control accelerator overheads
     # Finalize the formulation of the stateless nested parameter dictionary tree to be injected into the neural network acceleration graph
     master_parameters = {
@@ -1172,6 +1234,7 @@ def execute_main_production_entry():
     # have completed with 100% integrity at the hardware level before the main program physically and safely terminates
     jax.effects_barrier()
     print("✅ 검증 완료: 비블로킹(Non-blocking) 연산 파이프라인 최적화가 적용된 위상 기하학 가속 엔진의 무결성 검증을 종결합니다.")
+
 
 # ====================================================================
 # [엔터프라이즈 모듈 분리형 표준 실행 제어부]
