@@ -1,3 +1,39 @@
+"""
+====================================================================
+[Sleep-Time Continual Learning Pipeline Blueprint]
+본 모듈은 experience_replay_gate.py 및 v5.1 코어 엔진과 결합하여
+주간 추론 경험 수집(Daytime)과 유휴 시간 복습(Sleep Phase)을 연결하는 비동기 버퍼 매니저입니다.
+
+[사용 예시 (Usage Example)]
+    from CR_egregore_jax_test_v5_1_ventilation import execute_enterprise_training_step
+    from experience_replay_gate import evaluate_experience_value
+    from sleep_replay_buffer import SleepReplayBufferManager
+
+    buffer_manager = SleepReplayBufferManager(target_seq_len=1024, spatial_dim=2048)
+
+    # 1. 주간 추론 중 (Daytime): 게이트 통과 시 비동기 저장 ([B, T, D] 또는 [T, D] 모두 지원)
+    should_save, surprise_score = evaluate_experience_value(log_metrics)
+    if bool(should_save):
+        buffer_manager.push_async(
+            hidden_state=gemma_hidden_state,
+            surprise_score=float(surprise_score),
+            teacher_target=teacher_distilled_state  # MCP 반증 수집 또는 거대 모델 타겟이 있을 경우 전달
+        )
+
+    # 2. 유휴 시간 (Sleep Phase): Silicon MUX + XLA 정적 학습 루프 구동
+    for (observer_batch, step_rng_key), target_batch in buffer_manager.yield_sleep_batches(batch_size=4):
+        # v5.1의 execute_enterprise_training_step에 정적 배치([4, 1024, 2048]) 그대로 주입
+        params, opt_state, total_loss, aux = execute_enterprise_training_step(
+            params=params,
+            opt_state=opt_state,
+            observer_batch=(observer_batch, step_rng_key),
+            optimizer=silicon_mux_optimizer,
+            loss_fn_compiled=loss_fn_compiled
+        )
+====================================================================
+"""
+
+
 import os
 import time
 import glob
