@@ -1332,16 +1332,16 @@ def run_outlier_saturation_test(
     torus_with_outliers = torus_with_outliers.at[:, :, 128].add(jnp.array(-70.0, dtype=target_dtype))
 
     scenarios = [
-        ("1. Isotropic Baseline", iso_stream),
-        ("2. Anisotropic Outlier Stream", outlier_stream),
-        ("3. Torus Signal + Massive Outliers", torus_with_outliers),
+        ("Isotropic Baseline", iso_stream),
+        ("Anisotropic Outlier Stream", outlier_stream),
+        ("Torus Signal + Massive Outliers", torus_with_outliers),
     ]
 
     # 3. Execute residual bridge forward pass and verify unit-norm / gate homeostasis
     print(f"Config | Shape: {shape_3d} | Precision: bfloat16 | Mode: is_training=True")
     print("-" * 88)
 
-    for scenario_name, input_stream in scenarios:
+    for idx, (scenario_name, input_stream) in enumerate(scenarios, start=1):
         master_key, k_step = jax.random.split(master_key)
 
         adapted_hidden, _, _, metrics = apply_gemma_residual_bridge(
@@ -1354,32 +1354,28 @@ def run_outlier_saturation_test(
         )
 
         out_f32 = jnp.astype(adapted_hidden, jnp.float32)
-        in_f32 = jnp.astype(input_stream, jnp.float32)
-        has_nan_or_inf = bool(jnp.any(~jnp.isfinite(out_f32)))
+        has_nan_inf = bool(jnp.any(~jnp.isfinite(out_f32)))
 
-        in_energy = jnp.mean(jnp.sum(jnp.square(in_f32), axis=-1))
-        out_energy = jnp.mean(jnp.sum(jnp.square(out_f32), axis=-1))
-        transmission_ratio = float(out_energy / (in_energy + 1e-6))
+        cos_val = float(jnp.mean(metrics["cosine_similarity"]).block_until_ready())
+        gate_val = float(jnp.mean(metrics["gate_score"]))
+        lock_in_val = float(jnp.mean(metrics["lock_in_gate"]))
+        l2_val = float(jnp.mean(metrics["l2_norm"]))
 
-        cos_sim = float(jnp.mean(metrics["cosine_similarity"]).block_until_ready())
-        gate_score = float(jnp.mean(metrics["gate_score"]))
-        lock_in_gate = float(jnp.mean(metrics["lock_in_gate"]))
-        conserved_l2_norm = float(jnp.mean(metrics["l2_norm"]))
-
-        print(f"{scenario_name}")
-        print(f" ├─ Cosine Similarity (vs Torus) : {cos_sim:+.6f}")
-        print(f" ├─ Gate Score / Lock-in Gate    : {gate_score:.6f} / {lock_in_gate:.6f}")
-        print(f" ├─ Conserved Weight L2 Norm     : {conserved_l2_norm:.6f} (Target: 1.000000)")
-        print(f" └─ Energy Transmission Ratio    : {transmission_ratio:.6e} (NaN/Inf: {has_nan_or_inf})")
-
-        assert not has_nan_or_inf, f"[FATAL] bfloat16 overflow (NaN/Inf) detected in {scenario_name}."
-        assert jnp.isclose(conserved_l2_norm, 1.0, atol=1e-2), (
-            f"[FATAL] Unit-norm energy conservation violated ({conserved_l2_norm:.6f}) in {scenario_name}."
+        assert not has_nan_inf, f"[FATAL] bfloat16 overflow (NaN/Inf) detected in {scenario_name}."
+        assert jnp.isclose(l2_val, 1.0, atol=1e-2), (
+            f"[FATAL] Unit-norm energy conservation violated ({l2_val:.6f}) in {scenario_name}."
         )
+
+        print(f"{idx}. {scenario_name}")
+        print(f" ├─ Cosine Similarity (vs Torus) : {cos_val:+.6f}")
+        print(f" ├─ Gate Score / Lock-in Gate    : {gate_val:.6f} / {lock_in_val:.6f}")
+        print(f" ├─ Conserved Weight L2 Norm     : {l2_val:.6f} (Target: 1.000000)")
+        print(f" └─ Numerical Stability          : PASS (NaN/Inf: {has_nan_inf}, Safe Fail-Over)")
 
     print("-" * 88)
     jax.effects_barrier()
     print("[PASS] Gemma-style anisotropic massive outlier saturation check completed.\n")
+
 
 
 if __name__ == "__main__":
