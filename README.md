@@ -72,7 +72,7 @@ $$
 
 
 ---
-## 3. Empirical Verification & XLA Profiling Logs (`CR_egregore_jax_test_v5_1_ventilation.py`)
+## 3. Empirical Verification & XLA Profiling Logs (`CR_egregore_jax_test_v5_2_ventilation.py`)
 
 ### A. 3-Step Stateless Sanity Check (`Batch: [4, 2048]`)
 Verifies static tracing integrity, non-blocking `.block_until_ready()` host-device synchronization, and binary Casimir entropy activation under `Alpha: 5.00, Eta: 0.6911` (`D=2048`).
@@ -126,7 +126,7 @@ Evaluated on full 3D transformer hidden tensors (`[B=4, T=1024, D=2048]`, `4,096
 ⚡ [Gemma 3D Sequence] Average Throughput: 2783.39 ms/step (Total: 55667.80 ms)
 ```
 
-### E. Orthogonal Phase Ventilation & Echo-Chamber Escape (`Phase_Ventilation_Module_test.py` & `v5.1`)
+### E. Orthogonal Phase Ventilation & Echo-Chamber Escape (`Phase_Ventilation_Module_test.py` & `v5.2`)
 Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_threshold = 0.92`, `slope = 15.0`) and compile-time inference bypass (`is_training=False`) on `[B=2, T=16, D=2048]` `bfloat16` tensors.
 
 ```text
@@ -135,7 +135,7 @@ Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_th
 2. [Orthogonality Check] Cosine similarity between perturbation and dominant anchor (0.0 = exact 90°): 0.010405
 3. [Inference Bypass Check] Tensor delta when is_training=False (must be 0.0): 0.000000
 
-# 2. Integrated Training Loop Verification (CR_egregore_jax_test_v5_1_ventilation.py)
+# 2. Integrated Training Loop Verification (CR_egregore_jax_test_v5_2_ventilation.py)
 [Step  1/10] CosSim (Lock-in): 0.9102 | Lock-In Gate (Open Rate): 0.4681 | Orthogonal Vent Delta: 0.000011
 [Step  5/10] CosSim (Lock-in): 0.9102 | Lock-In Gate (Open Rate): 0.4670 | Orthogonal Vent Delta: 0.000010
 [Step 10/10] CosSim (Lock-in): 0.9102 | Lock-In Gate (Open Rate): 0.4674 | Orthogonal Vent Delta: 0.000011
