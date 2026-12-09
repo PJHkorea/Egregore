@@ -550,42 +550,6 @@ def _calculate_jacobian_spatial_curvature(x_tensor: jax.Array, spatial_dim: int)
     return jnp.reshape(flat_kappa, target_output_shape)
 
 
-# 예시작업 하단 execute_schrodinger_casimir_filter 함수 내부에 있으니 추후 체크 후 삭제
-# ====================================================================
-# [슈뢰딩거 에너지 포텐셜 노치 필터 파이프라인 전반부 코어]
-# [EN] [Schrödinger Energy Potential Notch Filter Pipeline Front-End Core]
-# ====================================================================
-# (참고: 본 세그먼트는 jax.jit 컴파일 컨텍스트 하위에서 연산 그래프의 일부로 결합됩니다.)
-# [EN] (Note: This segment is bound as part of the computational graph under the jax.jit compilation context.)
-
-# 1. 자코비안 특징 공간 매크로 곡률 계산 (정적 차원 가이드가 탑재된 고속 함수 호출)
-# [EN] 1. Compute Jacobian feature space macro-curvature (high-speed function call equipped with static dimensional guides)
-
-# kappa = _calculate_jacobian_spatial_curvature(input_stream, spatial_dim)
-
-# 2. 슈뢰딩거 에너지 포텐셜 장벽(Schrödinger Potential Barrier) 수식 형성
-# [EN] 2. Formulate the Schrödinger Potential Barrier equation
-# u_barrier = kappa * init_eta * delta_d
-
-# 3. 입력 스트림의 선형 투영(Projection) 및 에너지 상태 함수 도출
-# [인프라 최적화] jnp.dot 대신 고차원 텐서의 배치 축을 정교하게 추적 제어하는 
-# 아인슈타인 표기법 행렬곱(jnp.einsum)을 적용하여 임의의 다차원 배치 지원 무결성 확보
-# [EN] 3. Execute linear projection of the input stream and derive the energy state function
-# [Infra Optimization] Apply Einstein summation notation matrix multiplication (jnp.einsum) that precisely tracks and controls the batch axes of high-dimensional tensors instead of jnp.dot, ensuring absolute integrity for arbitrary multi-dimensional batch support
-# projected_energy = jnp.einsum("...d,dh->...h", input_stream, filter_params["projector_weight"]) + filter_params["projector_bias"]
-# e_input = jax.nn.sigmoid(projected_energy)
-
-# 에너지 음수 영역 발산 및 싱큘래리티(Singularity) 폭발 방지를 위한 하한 마진 제어
-# [EN] Control the lower bound margin to prevent energy negative domain divergence and singularity explosions
-# tunneling_core = jnp.maximum(0.0, u_barrier - e_input)
-# safe_tunneling_core = tunneling_core + safety_eps
-
-# 4. 정보 파동 동치 방정식을 활용한 최종 양자 장벽 투과 계수(Transmission Coefficient) 도출
-# [EN] 4. Derive the final quantum barrier transmission coefficient utilizing the informational wave equivalence equation
-# mass_planck_ratio = (2.0 * m_star) / (hbar_eff ** 2)
-# integral_term = jnp.sqrt(mass_planck_ratio * safe_tunneling_core)
-# transmission_coeff = jnp.exp(-2.0 * integral_term)
-
 
     
 import jax
@@ -879,7 +843,7 @@ def run_enterprise_initialization_profile(config: Dict[str, Any], initial_gate_p
     """[KR] 시스템 컴파일 가동 전, 초기 게이트 하이퍼파라미터 사양 및 가속기 테스트 데이터 규격을 로깅합니다.
     [EN] Logs initial gate hyperparameter specifications and accelerator test data dimensions prior to system compilation execution. """
     print("========================================================================")
-    print("🌌 Egregore Advanced Engine: Pure JAX Stateless Architecture Test (v6.4)")
+    print("🌌 Egregore Advanced Engine: Pure JAX Stateless Architecture Test (jax_test_v3)")
     print("========================================================================")
     
     # 1. 시뮬레이션 인프라 전역에 주입할 정적 배치 크기 및 공간 차원 제약선 매핑
