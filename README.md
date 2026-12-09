@@ -157,20 +157,33 @@ Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_th
 - **arccos Boundary Leakage**: `execute_smooth_leaky_guardrail` applies a `0.01` linear slope above `0.95 * (1 - eps)` before hard-clipping, preserving non-zero restoration gradients near collinear manifold states.
 
 ---
-## 5. Sleep-Time Orchestration Extension (`experience_replay_gate.py`)
+## 5. Sleep-Time Orchestration Extension (`experience_replay_gate.py` & `sleep_replay_buffer.py`)
 
-`experience_replay_gate.py` is a decoupled meta-controller invoked outside the core `v5.1` XLA kernel during inference (`is_training=False`). It evaluates token-level epistemic boundary proximity and directional lock-in in `FP32`, aggregating via the 90th percentile to filter high-value samples into an offline sleep-time replay buffer without mean dilution across long sequences.
+A decoupled two-stage meta-controller and asynchronous persistence pipeline operating outside the core `v5.1` XLA kernel:
+- **`experience_replay_gate.py`**: Evaluates FP32 token-level epistemic boundary proximity and directional lock-in during inference (`is_training=False`), utilizing 90th-percentile aggregation to capture high-value trajectories without sequence dilution.
+- **`sleep_replay_buffer.py`**: Asynchronously serializes `bfloat16` hidden states via lossless `uint16` bitcasting (`os.replace` atomic writes), handles ring-buffer capacity eviction, applies unit-norm spherical basis padding (\(1/\sqrt{D}\)) to variable-length sequences, and yields static `(observer_batch, step_rng_key)` chunks.
 
-### Orchestration Flow
+### Closed-Loop Continual Learning Flow
 ```text
+[Daytime Inference]
 apply_gemma_residual_bridge(..., is_training=False)
   └─► metrics {cosine_similarity, transmission_rate, learned_eta}
         │
         ▼
   evaluate_experience_value(metrics)  [FP32 Token Eval + 90th-Percentile Aggregation]
-        ├─► SAVE (Score > 0.25) ──► Sleep-Time Replay Buffer (for Orthogonal Ventilation training)
+        ├─► SAVE (Score > 0.25) ──► SleepReplayBufferManager.push_async() [uint16 Bitcast + Atomic Disk Write]
         └─► DROP (Score ≤ 0.25) ──► Discarded (OOD Noise Floor, Trivial, or Routine Trajectories)
+
+[Sleep-Time Consolidation]
+SleepReplayBufferManager.yield_sleep_batches(batch_size)
+  └─► Static [B, T, D] bfloat16 + step_rng_key ──► execute_enterprise_training_step() [v5.1 Orthogonal Ventilation]
 ```
+
+### Verification Logs (`experience_replay_gate.py` & `sleep_replay_buffer.py`)
+- **Experience Replay Gate (6-Scenario Suite)**: Validated across epistemic boundaries, global lock-ins, OOD noise floors, trivial trajectories, routine baselines, and sparse spikes ($T=1024$), with all filtering and dilution-resistance assertions passing.
+- **Sleep Replay Buffer Manager**: Confirmed static output shape `(2, 1024, 2048)` with `bfloat16` dtype, `0.000000` max roundtrip delta for `bfloat16` <-> `uint16` bitcasting, and proper capacity(3) eviction enforcing top-2 batch yields. *(Full verification logs available in the system execution output)*
+
+---
 
 ### 6-Scenario Verification Log (`experience_replay_gate.py`)
 ```text
@@ -186,6 +199,18 @@ apply_gemma_residual_bridge(..., is_training=False)
 ----------------------------------------------------------------------------------------
 [PASS] All 6 replay gate filtering and dilution-resistance assertions succeeded.
 ```
+### Buffer Serialization & Eviction Verification Log (`sleep_replay_buffer.py`)
+```text
+========================================================================================
+[TEST] Egregore Sleep Replay Buffer Manager Verification
+========================================================================================
+1. [Static Alignment]   Output Shape: (2, 1024, 2048) | Dtype: bfloat16
+2. [Bitcast Integrity]  Max bfloat16 <-> uint16 roundtrip delta: 0.000000
+3. [Priority & Eviction] 5 inputs -> capacity(3) enforced -> top-2 batch yielded
+----------------------------------------------------------------------------------------
+[PASS] SleepReplayBufferManager unit verification succeeded.
+```
+
 
 ---
 
