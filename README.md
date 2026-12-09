@@ -157,7 +157,40 @@ Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_th
 - **arccos Boundary Leakage**: `execute_smooth_leaky_guardrail` applies a `0.01` linear slope above `0.95 * (1 - eps)` before hard-clipping, preserving non-zero restoration gradients near collinear manifold states.
 
 ---
+## 5. Sleep-Time Orchestration Extension (`experience_replay_gate.py`)
+
+`experience_replay_gate.py` is a decoupled meta-controller invoked outside the core `v5.1` XLA kernel during inference (`is_training=False`). It evaluates token-level epistemic boundary proximity and directional lock-in in `FP32`, aggregating via the 90th percentile to filter high-value samples into an offline sleep-time replay buffer without mean dilution across long sequences.
+
+### Orchestration Flow
+```text
+apply_gemma_residual_bridge(..., is_training=False)
+  └─► metrics {cosine_similarity, transmission_rate, learned_eta}
+        │
+        ▼
+  evaluate_experience_value(metrics)  [FP32 Token Eval + 90th-Percentile Aggregation]
+        ├─► SAVE (Score > 0.25) ──► Sleep-Time Replay Buffer (for Orthogonal Ventilation training)
+        └─► DROP (Score ≤ 0.25) ──► Discarded (OOD Noise Floor, Trivial, or Routine Trajectories)
+```
+
+### 6-Scenario Verification Log (`experience_replay_gate.py`)
+```text
+========================================================================================
+[TEST] Egregore Experience Replay Gate Verification (6-Scenario Suite)
+========================================================================================
+1. Epistemic Boundary (cos=0.50, trans=0.3000) -> Score: 0.6992 | Decision: SAVE (Expected: SAVE)
+2. Global Lock-In     (cos=0.95, trans=0.8000) -> Score: 0.8500 | Decision: SAVE (Expected: SAVE)
+3. OOD Noise Floor    (cos=0.50, trans=0.0005) -> Score: 0.0000 | Decision: DROP (Expected: DROP)
+4. Trivial Trajectory (cos=0.85, trans=0.9000) -> Score: 0.0000 | Decision: DROP (Expected: DROP)
+5. Routine Baseline   (cos=0.10, trans=0.4000) -> Score: 0.1668 | Decision: DROP (Expected: DROP)
+6. Sparse Spike T=1024(12.5% tokens cos=0.96)  -> Score: 0.8500 | Decision: SAVE (Expected: SAVE)
+----------------------------------------------------------------------------------------
+[PASS] All 6 replay gate filtering and dilution-resistance assertions succeeded.
+```
+
+---
 
 ## License
 
 This project is licensed under the **GNU General Public License v3.0 (GPLv3)**.
+
+
