@@ -1,5 +1,5 @@
 # Copyright (c) 2026 PJHkorea. All rights reserved.
-# Pure JAX/Optax stateless topo-geometric acceleration engine (v5.1).
+# Pure JAX/Optax stateless topo-geometric acceleration engine (v5.2).
 
 import time
 import jax
