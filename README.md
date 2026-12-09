@@ -34,11 +34,12 @@ Observer State [B, D]
 | Component | Baseline (`v1`) | Current Architecture (`v2`) | Technical Rationale |
 | :--- | :--- | :--- | :--- |
 | **Optimizer Routing** | `optax.multi_transform` (Python key branching) | Single `optax.adam(1.0)` + FP32 Hadamard Masking | Eliminates XLA sub-graph fragmentation and device branch stalls. |
-| **Weight Decay & LLRD** | Sub-track `optax.adamw` | Unified algebraic update: \((u \cdot \text{lr}) + (p \cdot \text{wd} \cdot g \cdot \text{lr})\) | Prevents weight decay leakage into Adam internal momentum buffers (Double-Dipping). |
+| **Weight Decay & LLRD** | Sub-track `optax.adamw` | Unified algebraic update: $(u \cdot \text{lr}) + (p \cdot \text{wd} \cdot g \cdot \text{lr})$ | Prevents weight decay leakage into Adam internal momentum buffers (Double-Dipping). |
 | **Predicate Masking** | String-product masking (`"gate" * (key == "gate")`) | Native scalar literals (`(key == "gate") * jnp.float32(1.0)`) | Removes host-boundary string allocations; enforces pure ALU register operations. |
 | **PyTree Traversal** | Repeated tree traversals per step | Single-pass `tree_flatten_with_path` + leaf reconstruction | Eliminates host CPU tracing leaks and compilation OOM on deep parameter trees. |
 | **Static Tracing** | Raw Python `dict` injection | `HashableConfig` + `static_argnames` / `static_argnums` | Prevents `ConcretizationTypeError` and runtime XLA cache misses. |
 | **Telemetry Isolation** | Unbounded auxiliary tensors | Explicit `jax.lax.stop_gradient` on all loss/metric artifacts | Severs unreferenced autograd graphs to prevent HBM retention leaks. |
+
 
 ### Algebraic Sign Synchronization Spec
 
