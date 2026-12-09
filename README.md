@@ -58,9 +58,9 @@ $$
 
 
 ---
-## 3. Empirical Verification & XLA Profiling Logs (`jax_test_v3`)
+## 3. Empirical Verification & XLA Profiling Logs (`CR_egregore_jax_test_v3.py`)
 
-### A. 3-Step Stateless Sanity Check (`execute_main_production_entry`)
+### A. 3-Step Stateless Sanity Check 
 Verifies static tracing integrity, non-blocking `.block_until_ready()` host-device synchronization, and numerical stability under `Alpha: 5.00, Eta: 0.6911` (`Batch: [4, 128]`) with `expanded_torus` anchor alignment.
 
 ```text
@@ -70,7 +70,7 @@ Verifies static tracing integrity, non-blocking `.block_until_ready()` host-devi
 ```
 * **Casimir Term (`-0.000000`)**: Expected behavior. `notch_filter["projector_weight"]` projects `[B, 128] -> [B, 1]` to broadcast a scalar transmission coefficient; `jax.nn.log_softmax` over a 1D axis evaluates to `0.0` (floating-point negative zero under `:.6f`).
 
-### B. 100-Step Gradient Propagation & XLA Throughput Stress Test (`CR_egregore_jax_v3_stress_test.py`)
+### B. 100-Step Gradient Propagation & XLA Throughput Stress Test 
 Evaluated with dynamic per-step PRNG batch injection (`backbone_lr=5e-3`, `gate_lr=1e-3`, `Batch: [4, 128]`).
 
 ```text
@@ -84,7 +84,7 @@ Evaluated with dynamic per-step PRNG batch injection (`backbone_lr=5e-3`, `gate_
 ⚡ Pure XLA Loop Throughput: 1.771 ms/step (Total: 177.09 ms for 100 steps)
 ```
 
-### C. Manifold Phase Bifurcation & OOD Noise Homeostasis (`CR_egregore_jax_v3_stress_test.py`)
+### C. Manifold Phase Bifurcation & OOD Noise Homeostasis 
 Evaluated on a dual-distribution batch (`Sphere` isotropic perturbations vs. `Torus` phase-shifted periodic waves, `150 steps`), followed by unseen pure Gaussian OOD noise injection.
 
 ```text
