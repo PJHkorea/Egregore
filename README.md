@@ -214,6 +214,76 @@ SleepReplayBufferManager.yield_sleep_batches(batch_size)
 
 ---
 
+### CR_egregore_jax_test_v5_1_ventilation.py
+```text
+========================================================================================
+[INIT] Egregore Advanced Engine: Pure JAX Stateless Architecture (v5.1 Ventilation)
+========================================================================================
+Initial Gate Config -> Alpha: 5.00, Eta: 0.6911
+Batch Input Dimensions: [4, 2048]
+----------------------------------------------------------------------------------------
+[Step 1/3] Total Loss: 0.032684 | Task: 0.000005 | Topo: 0.032678 | Curv: 0.000975 | Casimir: 0.019392 | Geodesic: 0.316114
+[Step 2/3] Total Loss: 0.032645 | Task: 0.000005 | Topo: 0.032640 | Curv: 0.000593 | Casimir: 0.019392 | Geodesic: 0.316113
+[Step 3/3] Total Loss: 0.032811 | Task: 0.000005 | Topo: 0.032806 | Curv: 0.002250 | Casimir: 0.019392 | Geodesic: 0.316111
+----------------------------------------------------------------------------------------
+[PASS] 3-step JAX stateless simulation completed without divergence.
+[PASS] Non-blocking topo-geometric acceleration pipeline integrity verified.
+
+========================================================================================
+[STRESS] Egregore Extended Diagnostic Test (100 Steps Gradient & XLA Check)
+========================================================================================
+[Compile + Warmup] XLA Step 0 Latency: 6485.99 ms
+[Step   1/100] Total: 0.032634 | Task: 0.000002 | Topo: 0.032632 | Casimir: 0.019392 | Geodesic: 0.316033
+[Step  20/100] Total: 0.032689 | Task: 0.000000 | Topo: 0.032688 | Casimir: 0.019392 | Geodesic: 0.315959
+[Step  40/100] Total: 0.032707 | Task: 0.000000 | Topo: 0.032706 | Casimir: 0.019392 | Geodesic: 0.315959
+[Step  60/100] Total: 0.032626 | Task: 0.000000 | Topo: 0.032625 | Casimir: 0.019392 | Geodesic: 0.315958
+[Step  80/100] Total: 0.032676 | Task: 0.000000 | Topo: 0.032675 | Casimir: 0.019392 | Geodesic: 0.315959
+[Step 100/100] Total: 0.032733 | Task: 0.000000 | Topo: 0.032733 | Casimir: 0.019392 | Geodesic: 0.315959
+----------------------------------------------------------------------------------------
+[Throughput] Pure XLA Loop Average: 93.284 ms/step (Total: 9328.35 ms)
+[PASS] Extended stress test completed; gradient propagation and XLA graph verified.
+
+========================================================================================
+[EXP 1] Egregore Manifold Phase Bifurcation Experiment (Sphere vs. Torus)
+========================================================================================
+[Step   1/150] Task: 0.000223 | Casimir: 0.0194 | Gate(Sphere): 0.0333 vs Gate(Torus): 0.8202 | Alpha: 5.02, Eta: 0.6805
+[Step  30/150] Task: 0.000009 | Casimir: 0.0194 | Gate(Sphere): 0.0802 vs Gate(Torus): 0.9557 | Alpha: 5.50, Eta: 0.4325
+[Step  60/150] Task: 0.000010 | Casimir: 0.0194 | Gate(Sphere): 0.0632 vs Gate(Torus): 0.9541 | Alpha: 5.83, Eta: 0.4725
+[Step  90/150] Task: 0.000007 | Casimir: 0.0194 | Gate(Sphere): 0.0538 vs Gate(Torus): 0.9606 | Alpha: 6.12, Eta: 0.4724
+[Step 120/150] Task: 0.000005 | Casimir: 0.0194 | Gate(Sphere): 0.0420 vs Gate(Torus): 0.9648 | Alpha: 6.37, Eta: 0.4761
+[Step 150/150] Task: 0.000005 | Casimir: 0.0194 | Gate(Sphere): 0.0460 vs Gate(Torus): 0.9675 | Alpha: 6.60, Eta: 0.4757
+----------------------------------------------------------------------------------------
+[OOD Defense] Pure Gaussian Noise Gate Score: 0.0424 (0.0 = Sphere) | L2 Norm: 0.999999
+[PASS] Manifold phase bifurcation and OOD defense experiment completed.
+
+========================================================================================
+[EXP 2] Gemma-Scale 3D Sequence & bfloat16 Stress Test
+        Input Shape: [4, 1024, 2048] | Precision: bfloat16
+========================================================================================
+[Compile + Warmup] 3D Gemma-Scale XLA Latency: 8014.18 ms
+[Step  1/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01020
+[Step  5/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01060
+[Step 10/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01110
+[Step 15/20] Total: 0.010456 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01160
+[Step 20/20] Total: 0.010455 | Task: 0.002488 | Casimir: 0.0194 | Bridge Scale: 0.01210
+----------------------------------------------------------------------------------------
+[Throughput] Gemma 3D Sequence Average: 3005.22 ms/step (Total: 60104.39 ms)
+[PASS] Gemma-scale 3D sequence, bfloat16 precision, and residual bridge verified.
+
+========================================================================================
+[EXP 3] Integrated Phase Ventilation & Echo-Chamber Escape Test (v5.1)
+========================================================================================
+[Step  1/10] CosSim (Lock-In): 0.9102 | Ventilation Gate: 0.4681 | Orthogonal Delta: 0.000011
+[Step  2/10] CosSim (Lock-In): 0.9102 | Ventilation Gate: 0.4690 | Orthogonal Delta: 0.000011
+[Step  4/10] CosSim (Lock-In): 0.9102 | Ventilation Gate: 0.4669 | Orthogonal Delta: 0.000011
+[Step  6/10] CosSim (Lock-In): 0.9102 | Ventilation Gate: 0.4670 | Orthogonal Delta: 0.000010
+[Step  8/10] CosSim (Lock-In): 0.9102 | Ventilation Gate: 0.4651 | Orthogonal Delta: 0.000011
+[Step 10/10] CosSim (Lock-In): 0.9102 | Ventilation Gate: 0.4674 | Orthogonal Delta: 0.000011
+----------------------------------------------------------------------------------------
+[PASS] Integrated lock-in detection and train/inference orthogonal separation verified.
+```
+---
+
 ## License
 
 This project is licensed under the **GNU General Public License v3.0 (GPLv3)**.
