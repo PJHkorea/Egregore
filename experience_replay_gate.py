@@ -1,29 +1,31 @@
 """
 ====================================================================
 [Architecture Integration Blueprint: Gemma + v5.1 + Replay Gate]
-본 모듈은 v5.1 코어 커널 내부에 병합하지 않고, 상위 추론/학습 오케스트레이션 루프에서
-독립적으로 호출하여 Sleep-Time 경험 재생(Replay) 여부를 결정하는 메타 제어 모듈입니다.
+Decoupled meta-controller invoked externally by the upper inference/training
+orchestration loop to determine sleep-time replay buffer retention without
+contaminating the core v5.1 XLA computational graph.
 
-[사용 예시 (Usage Example)]
+[Usage Example]
     from CR_egregore_jax_test_v5_1_ventilation import apply_gemma_residual_bridge
     from experience_replay_gate import evaluate_experience_value
 
     def run_gemma_step(gemma_hidden, params, anchors, config, replay_buffer):
-        # 1. [내부 연산] Gemma 히든 스트림에 v5.1 위상 레이어 통과 (추론 모드)
+        # 1. Core Kernel Pass: Inject v5.1 topo-geometric residual in inference mode
         adapted_hidden, _, _, metrics = apply_gemma_residual_bridge(
             gemma_hidden, params, anchors, config, is_training=False
         )
         
-        # 2. [외부 제어] 추론 메트릭을 수문장 모듈에 넘겨 저장 가치 판별
+        # 2. External Meta-Control: Evaluate replay retention priority from inference metrics
         should_save, surprise_score = evaluate_experience_value(metrics)
         
         if bool(should_save):
-            # Sleep-Time MCP 반증 수집 및 경험 재생 복습 큐에 적재
-            replay_buffer.append(gemma_hidden)
+            # Enqueue high-value trajectory for offline sleep-time consolidation
+            replay_buffer.push_async(gemma_hidden, float(surprise_score))
             
         return adapted_hidden
 ====================================================================
 """
+
 
 
 
