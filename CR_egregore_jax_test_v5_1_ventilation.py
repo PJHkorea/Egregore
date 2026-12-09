@@ -1132,60 +1132,36 @@ def run_integrated_ventilation_escape_test(num_steps: int = 10, log_interval: in
     print("-" * 88)
     print("[PASS] Integrated lock-in detection and train/inference orthogonal separation verified.")
 
-
-def execute_main_production_entry():
-    """[KR] 모든 가속기 컴포넌트의 난수 상태 및 파라미터를 무상태성(Stateless) 형태로 총괄 제어하는 파이프라인 진입점입니다.
-    [EN] Pipeline entry point that integrally controls the random number states and parameters of all accelerator components in a stateless paradigm. """
-    
-    # 1. 의도치 않은 상태 전이를 방지하기 위해 정적 난수 마스터 키(PRNGKey) 초기화
-    # [EN] 1. Initialize the static random number master key (PRNGKey) to prevent unintended state transitions
+def execute_main_production_entry() -> None:
+    """Initializes stateless parameters and runs the 3-step sanity verification pipeline."""
     master_seed_key = jax.random.PRNGKey(42)
-    
-    # 2. 글로벌 컨텍스트 파라미터 로드 및 연산 뼈대가 되는 공간 특징 차원 크기 매핑
-    # [EN] 2. Load global context parameters and map the spatial feature dimension size serving as the computational backbone
+
     config_context = initialize_enterprise_topology_context()
     spatial_dim = config_context.get("spatial_dimension", 128)
-    
-    # 3. JAX 무상태성 난수 전파 규칙에 따라 계층별 컴포넌트 초기화용 독립 서브 키 분할 수행
-    # [EN] 3. Perform independent sub-key splitting for layer-wise component initialization in compliance with JAX stateless random number propagation rules
+
     master_seed_key, subkey1, subkey2 = jax.random.split(master_seed_key, 3)
-    
-    # 전산 인프라 전역의 데이터 정밀도 설정을 동적 추적 및 단일화 제어
-    # [EN] Dynamically track and unify data precision settings across the entire computational infrastructure
     target_dtype = jnp.float32
-    
-    # 4. [인프라 최적화] 가속기 오버헤드를 제어하도록 초기화 팩토리 난수 인자 정밀도 인라인(Inline) 매핑
-    # 신경망 가속 그래프에 주입할 무상태성 중첩 파라미터 딕셔너리 트리 최종 구성
-    # [EN] 4. [Infra Optimization] Map the initialization factory random argument precision inline to control accelerator overheads
-    # Finalize the formulation of the stateless nested parameter dictionary tree to be injected into the neural network acceleration graph
+
     master_parameters = {
         "gate": {
             "gate_alpha_slope": jnp.array(config_context["gating_initial_slope"], dtype=target_dtype),
-            "gate_raw_eta_threshold": jnp.array(config_context["cosine_similarity_threshold"], dtype=target_dtype)
+            "gate_raw_eta_threshold": jnp.array(config_context["cosine_similarity_threshold"], dtype=target_dtype),
         },
         "hypernet": initialize_hypernetwork_weights(subkey1, spatial_dim, dtype=target_dtype),
         "notch_filter": {
-            # jax.random.normal 프리미티브 자체에 dtype을 바인딩하여 순간 정밀도 오염 차단
-            # [EN] Bind the data type (dtype) directly to the jax.random.normal primitive itself to safeguard against transient precision contamination
             "projector_weight": jax.random.normal(subkey2, (spatial_dim, 1), dtype=target_dtype) * 0.02,
-            "projector_bias": jnp.zeros((1,), dtype=target_dtype)
-        }
+            "projector_bias": jnp.zeros((1,), dtype=target_dtype),
+        },
     }
 
-    # 5. 최종 가속 테스트 3단계 배치 시뮬레이터 루프 구동
-    # [EN] 5. Execute the final 3-step batch simulator loop for acceleration testing
     run_pure_3step_simulation(master_seed_key, config_context, master_parameters)
-    
-    # [인프라 최적화] 메인 프로그램이 안전하게 물리적으로 종료되기 전, 
-    # 가속기 내부의 모든 비동기 연산 스트림이 하드웨어 레벨에서 100% 무결하게 끝났음을 동기화 확인
-    # [EN] [Infra Optimization] Verify synchronization to guarantee that all asynchronous computational streams inside the accelerator 
-    # have completed with 100% integrity at the hardware level before the main program physically and safely terminates
+
     jax.effects_barrier()
-    print("✅ 검증 완료: 비블로킹(Non-blocking) 연산 파이프라인 최적화가 적용된 위상 기하학 가속 엔진의 무결성 검증을 종결합니다.")
+    print("[PASS] Non-blocking topo-geometric acceleration pipeline integrity verified.")
 
 
 # ====================================================================
-# [확장 검증 모듈: 그라디언트 활성화 및 XLA 캐시·장기 안정성 스트레스 테스트]
+# [Extended Diagnostics: 100-Step Gradient & XLA Throughput Stress Test]
 # ====================================================================
 def run_extended_diagnostic_simulation(
     master_key: jax.Array,
@@ -1193,34 +1169,37 @@ def run_extended_diagnostic_simulation(
     init_params: Dict[str, Any],
     num_steps: int = 100,
     log_interval: int = 20
-):
-    """[KR] 100스텝 이상 장기 루프에서 실제 파라미터 수렴, XLA 재컴파일 여부, 비동기 처리량을 검증합니다."""
+) -> None:
+    """
+    Evaluates parameter convergence, zero XLA recompilation, and steady-state
+    step throughput over a 100-step dynamic PRNG batch loop.
+    """
     batch_size = 4
     spatial_dim = config.get("spatial_dimension", 2048)
     dtype_str = config.get("compute_dtype", "float32")
     input_dtype = jnp.bfloat16 if dtype_str == "bfloat16" else jnp.float32
 
-    # 1. 정적 매니폴드 앵커 및 손실 함수 컴파일 (v5.1 config 정밀도 동기화)
+    # 1. Initialize static manifold anchors and compiled loss closure
     sphere_anchor = build_spherical_manifold_base(spatial_dim, config)
     torus_anchor = build_toroidal_manifold_base(spatial_dim, config)
     static_anchors = (sphere_anchor, torus_anchor)
     loss_fn = create_pure_step_loss_function(static_anchors, config)
 
-    # 2. 변화를 관측할 수 있도록 학습률을 한 단계 높인 테스트용 옵티마이저 구성
+    # 2. Configure Silicon MUX optimizer with elevated learning rates for convergence tracking
     optimizer = configure_enterprise_silicon_mux_optimizer(
         backbone_lr=5e-3,
         gate_lr=1e-3,
         backbone_weight_decay=1e-4,
-        gate_weight_decay=0.0
+        gate_weight_decay=0.0,
     )
     opt_state = optimizer.init(init_params)
     params = init_params
 
-    print("\n========================================================================")
-    print(f"🚀 Egregore Extended Diagnostic Test ({num_steps} Steps Stress & Gradient Check)")
-    print("========================================================================")
+    print("\n" + "=" * 88)
+    print(f"[STRESS] Egregore Extended Diagnostic Test ({num_steps} Steps Gradient & XLA Check)")
+    print("=" * 88)
 
-    # 3. 1스텝 Warm-up (XLA JIT 컴파일 시간 분리)
+    # 3. Step 0 Warmup (isolate XLA JIT compilation latency)
     master_key, warmup_key = jax.random.split(master_key)
     warmup_batch = jax.random.normal(warmup_key, (batch_size, spatial_dim), dtype=input_dtype)
     t_compile_start = time.perf_counter()
@@ -1229,9 +1208,9 @@ def run_extended_diagnostic_simulation(
     )
     jax.effects_barrier()
     t_compile_elapsed = (time.perf_counter() - t_compile_start) * 1000.0
-    print(f"⏱️ [XLA Compile + Step 0 Warmup]: {t_compile_elapsed:.2f} ms")
+    print(f"[Compile + Warmup] XLA Step 0 Latency: {t_compile_elapsed:.2f} ms")
 
-    # 4. 본 루프 (순수 XLA 실행 시간 및 수렴 추이 측정)
+    # 4. Steady-state XLA execution loop
     t_loop_start = time.perf_counter()
     for step in range(1, num_steps + 1):
         master_key, step_key = jax.random.split(master_key)
@@ -1255,33 +1234,37 @@ def run_extended_diagnostic_simulation(
     jax.effects_barrier()
     t_loop_elapsed = (time.perf_counter() - t_loop_start) * 1000.0
     print("-" * 88)
-    print(f"⚡ 순수 XLA 루프 평균 처리 속도: {t_loop_elapsed / num_steps:.3f} ms/step (총 {t_loop_elapsed:.2f} ms)")
+    print(
+        f"[Throughput] Pure XLA Loop Average: {t_loop_elapsed / num_steps:.3f} ms/step "
+        f"(Total: {t_loop_elapsed:.2f} ms)"
+    )
 
 
-def execute_extended_stress_test():
-    """[KR] 원본 아키텍처의 스칼라 투과율 규격(128 -> 1)을 유지한 채 100스텝 그라디언트 흐름 및 XLA 처리량을 검증합니다."""
+def execute_extended_stress_test() -> None:
+    """Entry point for the 100-step gradient flow and XLA cache stability benchmark."""
     master_seed_key = jax.random.PRNGKey(42)
     config_context = initialize_enterprise_topology_context()
     spatial_dim = config_context.get("spatial_dimension", 128)
     master_seed_key, subkey1, subkey2 = jax.random.split(master_seed_key, 3)
     target_dtype = jnp.float32
 
-    # 원본 아키텍처 규격대로 projector_weight 출력 차원을 1로 유지 (브로드캐스팅 무결성 보장)
     master_parameters = {
         "gate": {
             "gate_alpha_slope": jnp.array(config_context["gating_initial_slope"], dtype=target_dtype),
-            "gate_raw_eta_threshold": jnp.array(config_context["cosine_similarity_threshold"], dtype=target_dtype)
+            "gate_raw_eta_threshold": jnp.array(config_context["cosine_similarity_threshold"], dtype=target_dtype),
         },
         "hypernet": initialize_hypernetwork_weights(subkey1, spatial_dim, dtype=target_dtype),
         "notch_filter": {
             "projector_weight": jax.random.normal(subkey2, (spatial_dim, 1), dtype=target_dtype) * 0.02,
-            "projector_bias": jnp.zeros((1,), dtype=target_dtype)
-        }
+            "projector_bias": jnp.zeros((1,), dtype=target_dtype),
+        },
     }
 
-    run_extended_diagnostic_simulation(master_seed_key, config_context, master_parameters, num_steps=100, log_interval=20)
+    run_extended_diagnostic_simulation(
+        master_seed_key, config_context, master_parameters, num_steps=100, log_interval=20
+    )
     jax.effects_barrier()
-    print("✅ 확장 스트레스 테스트 완료: 그라디언트 전파 및 XLA 정적 그래프 무결성 검증을 마칩니다.")
+    print("[PASS] Extended stress test completed; gradient propagation and XLA graph verified.")
 
 if __name__ == "__main__":
     # 1. 3-Step Stateless Sanity Check
