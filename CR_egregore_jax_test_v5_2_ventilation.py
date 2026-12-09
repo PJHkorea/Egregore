@@ -651,7 +651,7 @@ def run_enterprise_initialization_profile(
 ) -> Tuple[int, int]:
     """Logs initial topology gate parameters and input batch dimensions prior to XLA compilation."""
     print("=" * 88)
-    print("[INIT] Egregore Advanced Engine: Pure JAX Stateless Architecture (v5.1 Ventilation)")
+    print("[INIT] Egregore Advanced Engine: Pure JAX Stateless Architecture (v5.2 Ventilation)")
     print("=" * 88)
 
     batch_size = 4
@@ -1087,7 +1087,7 @@ def run_integrated_ventilation_escape_test(num_steps: int = 10, log_interval: in
     }
 
     print("\n" + "=" * 88)
-    print("[EXP 3] Integrated Phase Ventilation & Echo-Chamber Escape Test (v5.1)")
+    print("[EXP 3] Integrated Phase Ventilation & Echo-Chamber Escape Test (v5.2)")
     print("=" * 88)
 
     for step in range(1, num_steps + 1):
