@@ -161,7 +161,7 @@ Evaluates Gram-Schmidt 90° orthogonal perturbation gating (`echo_chamber_cos_th
 
 A decoupled two-stage meta-controller and asynchronous persistence pipeline operating outside the core `v5.1` XLA kernel:
 - **`experience_replay_gate.py`**: Evaluates FP32 token-level epistemic boundary proximity and directional lock-in during inference (`is_training=False`), utilizing 90th-percentile aggregation to capture high-value trajectories without sequence dilution.
-- **`sleep_replay_buffer.py`**: Asynchronously serializes `bfloat16` hidden states via lossless `uint16` bitcasting (`os.replace` atomic writes), handles ring-buffer capacity eviction, applies unit-norm spherical basis padding (\(1/\sqrt{D}\)) to variable-length sequences, and yields static `(observer_batch, step_rng_key)` chunks.
+- **`sleep_replay_buffer.py`**: Asynchronously serializes `bfloat16` hidden states via lossless `uint16` bitcasting (`os.replace` atomic writes), handles ring-buffer capacity eviction, applies unit-norm spherical basis padding ($1/\sqrt{D}$) to variable-length sequences, and yields static `(observer_batch, step_rng_key)` chunks.
 
 ### Closed-Loop Continual Learning Flow
 ```text
