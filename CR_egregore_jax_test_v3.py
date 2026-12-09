@@ -1314,6 +1314,79 @@ def execute_main_production_entry():
     jax.effects_barrier()
     print("✅ 검증 완료: 비블로킹(Non-blocking) 연산 파이프라인 최적화가 적용된 위상 기하학 가속 엔진의 무결성 검증을 종결합니다.")
 
+# ====================================================================
+# [확장 검증 모듈: 그라디언트 활성화 및 XLA 캐시·장기 안정성 스트레스 테스트]
+# ====================================================================
+def run_extended_diagnostic_simulation(
+    master_key: jax.Array,
+    config: Dict[str, Any],
+    init_params: Dict[str, Any],
+    num_steps: int = 100,
+    log_interval: int = 20
+):
+    """[KR] 100스텝 이상 장기 루프에서 실제 파라미터 수렴, XLA 재컴파일 여부, 비동기 처리량을 검증합니다."""
+    batch_size = 4
+    spatial_dim = config.get("spatial_dimension", 2048)
+    dtype_str = config.get("compute_dtype", "float32")
+    input_dtype = jnp.bfloat16 if dtype_str == "bfloat16" else jnp.float32
+
+    # 1. 정적 매니폴드 앵커 및 손실 함수 컴파일 (v5.1 config 정밀도 동기화)
+    sphere_anchor = build_spherical_manifold_base(spatial_dim, config)
+    torus_anchor = build_toroidal_manifold_base(spatial_dim, config)
+    static_anchors = (sphere_anchor, torus_anchor)
+    loss_fn = create_pure_step_loss_function(static_anchors, config)
+
+    # 2. 변화를 관측할 수 있도록 학습률을 한 단계 높인 테스트용 옵티마이저 구성
+    optimizer = configure_enterprise_silicon_mux_optimizer(
+        backbone_lr=5e-3,
+        gate_lr=1e-3,
+        backbone_weight_decay=1e-4,
+        gate_weight_decay=0.0
+    )
+    opt_state = optimizer.init(init_params)
+    params = init_params
+
+    print("\n========================================================================")
+    print(f"🚀 Egregore Extended Diagnostic Test ({num_steps} Steps Stress & Gradient Check)")
+    print("========================================================================")
+
+    # 3. 1스텝 Warm-up (XLA JIT 컴파일 시간 분리)
+    master_key, warmup_key = jax.random.split(master_key)
+    warmup_batch = jax.random.normal(warmup_key, (batch_size, spatial_dim), dtype=input_dtype)
+    t_compile_start = time.perf_counter()
+    params, opt_state, _, _ = execute_enterprise_training_step(
+        params, opt_state, warmup_batch, optimizer, loss_fn
+    )
+    jax.effects_barrier()
+    t_compile_elapsed = (time.perf_counter() - t_compile_start) * 1000.0
+    print(f"⏱️ [XLA Compile + Step 0 Warmup]: {t_compile_elapsed:.2f} ms")
+
+    # 4. 본 루프 (순수 XLA 실행 시간 및 수렴 추이 측정)
+    t_loop_start = time.perf_counter()
+    for step in range(1, num_steps + 1):
+        master_key, step_key = jax.random.split(master_key)
+        batch_input = jax.random.normal(step_key, (batch_size, spatial_dim), dtype=input_dtype)
+
+        params, opt_state, total_loss, aux = execute_enterprise_training_step(
+            params, opt_state, batch_input, optimizer, loss_fn
+        )
+
+        if step % log_interval == 0 or step == 1:
+            task_loss, topo_loss, artifacts = aux
+            print(
+                f"[Step {step:3d}/{num_steps}] "
+                f"Total: {float(total_loss.block_until_ready()):.6f} | "
+                f"Task: {float(task_loss):.6f} | "
+                f"Topo: {float(topo_loss):.6f} | "
+                f"Casimir: {float(artifacts['l_casimir_entropy']):.6f} | "
+                f"Geodesic: {float(artifacts['l_geodesic']):.6f}"
+            )
+
+    jax.effects_barrier()
+    t_loop_elapsed = (time.perf_counter() - t_loop_start) * 1000.0
+    print("-" * 88)
+    print(f"⚡ 순수 XLA 루프 평균 처리 속도: {t_loop_elapsed / num_steps:.3f} ms/step (총 {t_loop_elapsed:.2f} ms)")
+
 
 def execute_extended_stress_test():
     """[KR] 원본 아키텍처의 스칼라 투과율 규격(128 -> 1)을 유지한 채 100스텝 그라디언트 흐름 및 XLA 처리량을 검증합니다."""
