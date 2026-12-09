@@ -551,6 +551,7 @@ def _calculate_jacobian_spatial_curvature(x_tensor: jax.Array, spatial_dim: int)
 
 # 1. 자코비안 특징 공간 매크로 곡률 계산 (정적 차원 가이드가 탑재된 고속 함수 호출)
 # [EN] 1. Compute Jacobian feature space macro-curvature (high-speed function call equipped with static dimensional guides)
+
 kappa = _calculate_jacobian_spatial_curvature(input_stream, spatial_dim)
 
 # 2. 슈뢰딩거 에너지 포텐셜 장벽(Schrödinger Potential Barrier) 수식 형성
@@ -1094,7 +1095,7 @@ def print_enterprise_homeostasis_metrics_profile(
     clean_task_loss = float(task_loss.block_until_ready())
     clean_topo_total = float(topo_artifacts["l_topological_total"].block_until_ready())
 
-       clean_curvature = float(topo_artifacts["l_curvature"].block_until_ready())
+    clean_curvature = float(topo_artifacts["l_curvature"].block_until_ready())
     clean_casimir = float(topo_artifacts["l_casimir_entropy"].block_until_ready())
     clean_geodesic = float(topo_artifacts["l_geodesic"].block_until_ready())
     
