@@ -1,1 +1,261 @@
-multi_head_wave_attention.py          # 3단계: 멀티헤드 파동 어텐션
+#multi_head_wave_attention.py     3단계: 멀티헤드 파동 어텐션
+
+import jax
+import jax.numpy as jnp
+from functools import partial
+from typing import Tuple, Any, Optional
+from jax.sharding import PartitionSpec as P, NamedSharding
+
+from .wave_decoder import UpgradedSoftmaxBypassingDecoder
+from .local_rectifier import LocalHomeostaticRectifier
+from .torus_rope import TorusTopologyRotaryEmbedding
+from .spmd_lanes import verify_context_vessel_sharding_coherence
+
+
+@jax.tree_util.register_pytree_node_class
+class MultiHeadWaveAttention:
+    """
+    Multi-Head Wave-Attention Block with O(1) incremental KV-vessel accumulation,
+    FP32 torus rotary phase confinement, and branchless weight hijacking support.
+    """
+
+    def __init__(
+        self,
+        embed_dim: int = 4096,
+        num_heads: int = 32,
+        mesh_shape: int = 64,
+        alpha: float = 0.01,
+    ) -> None:
+        if embed_dim % num_heads != 0:
+            raise ValueError(
+                f"[ALIGNMENT ERROR] embed_dim({embed_dim}) must be a multiple of num_heads({num_heads})."
+            )
+
+        self.embed_dim = embed_dim
+        self.num_heads = num_heads
+        self.head_dim = embed_dim // num_heads
+
+        if self.head_dim % 2 != 0:
+            raise ValueError(
+                f"[HARDWARE ALIGNMENT ERROR] head_dim({self.head_dim}) must be an even integer."
+            )
+
+        self.mesh_shape = (
+            (mesh_shape, mesh_shape) if isinstance(mesh_shape, int) else tuple(mesh_shape)
+        )
+        self.alpha = alpha
+        self.hbar_eff = 1e-6
+        self.casimir_delta = 1e-4
+
+        self.rectifier = LocalHomeostaticRectifier(
+            head_dim=self.head_dim,
+            alpha=self.alpha,
+            casimir_delta=self.casimir_delta,
+        )
+
+        self.torus_rope = TorusTopologyRotaryEmbedding(
+            head_dim=self.head_dim,
+            max_seq_len=131072,
+            base=10000.0,
+            torus_radius=1.0,
+        )
+
+        decoder_mesh_target = (
+            self.mesh_shape[0] if isinstance(self.mesh_shape, tuple) else self.mesh_shape
+        )
+        self.decoders = [
+            UpgradedSoftmaxBypassingDecoder(
+                mesh_shape=decoder_mesh_target,
+                feature_dim=self.head_dim,
+                alpha=self.alpha,
+            )
+            for _ in range(self.num_heads)
+        ]
+
+        self.vorticity_omega_mesh = jax.lax.stop_gradient(
+            jnp.stack([decoder.vorticity_omega for decoder in self.decoders], axis=0)
+        )
+
+    # ========================================================================
+    # XLA DISTRIBUTED SPMD DE-SERIALIZATION INTERLOCK (JAX PyTree Node Class)
+    # ========================================================================
+    def tree_flatten(self) -> Tuple[Tuple[jax.Array], Tuple[Any, ...]]:
+        children = (self.vorticity_omega_mesh,)
+        aux_data = (
+            self.embed_dim,
+            self.num_heads,
+            self.head_dim,
+            self.mesh_shape,
+            self.alpha,
+            self.hbar_eff,
+            self.casimir_delta,
+            self.rectifier,
+            self.torus_rope,
+        )
+        return children, aux_data
+
+    @classmethod
+    def tree_unflatten(
+        cls, aux_data: Tuple[Any, ...], children: Tuple[jax.Array]
+    ) -> "MultiHeadWaveAttention":
+        mesh_shape_aux = aux_data[3]
+        mesh_shape_raw = (
+            (int(mesh_shape_aux[0]), int(mesh_shape_aux[1]))
+            if isinstance(mesh_shape_aux, (tuple, list))
+            else (int(mesh_shape_aux), int(mesh_shape_aux))
+        )
+
+        obj = cls.__new__(cls)
+        obj.embed_dim = int(aux_data[0])
+        obj.num_heads = int(aux_data[1])
+        obj.head_dim = int(aux_data[2])
+        obj.mesh_shape = mesh_shape_raw
+        obj.alpha = float(aux_data[4])
+        obj.hbar_eff = float(aux_data[5])
+        obj.casimir_delta = float(aux_data[6])
+        obj.rectifier = aux_data[7]
+        obj.torus_rope = aux_data[8]
+        obj.vorticity_omega_mesh = children[0]
+
+        decoder_mesh_target = (
+            obj.mesh_shape[0] if isinstance(obj.mesh_shape, tuple) else obj.mesh_shape
+        )
+        obj.decoders = [
+            UpgradedSoftmaxBypassingDecoder(
+                mesh_shape=decoder_mesh_target,
+                feature_dim=obj.head_dim,
+                alpha=obj.alpha,
+            )
+            for _ in range(obj.num_heads)
+        ]
+        return obj
+
+
+    @partial(jax.jit, static_argnums=(0,))
+    def __call__(
+        self,
+        q: jax.Array,
+        k: jax.Array,
+        v: jax.Array,
+        mask: Optional[jax.Array] = None,
+        gamma: Optional[jax.Array] = None,
+        use_gemma_offset: bool = False,
+        history_vessel: Optional[jax.Array] = None,
+        mesh: Optional[jax.sharding.Mesh] = None,
+    ) -> Tuple[jax.Array, jax.Array]:
+        batch_size, seq_len, _ = q.shape
+
+        # 1. Reshape and transpose to 4D [Batch, NumHeads, SeqLen, HeadDim]
+        q_h = q.reshape((batch_size, seq_len, self.num_heads, self.head_dim)).transpose((0, 2, 1, 3))
+        k_h = k.reshape((batch_size, seq_len, self.num_heads, self.head_dim)).transpose((0, 2, 1, 3))
+        v_h = v.reshape((batch_size, seq_len, self.num_heads, self.head_dim)).transpose((0, 2, 1, 3))
+
+        # 2. Branchless attention mask zero-out
+        default_mask = jnp.ones((batch_size, 1, 1, seq_len), dtype=jnp.bool_)
+        safe_mask = jax.lax.select(mask is None, default_mask, mask)
+        k_h = jnp.where(safe_mask, k_h, 0.0)
+        v_h = jnp.where(safe_mask, v_h, 0.0)
+
+        # 3. Torus positional phase embedding with FP32 sequence indices
+        seq_idx = jnp.arange(seq_len, dtype=jnp.float32)
+        q_h = self.torus_rope(stream=q_h, seq_idx=seq_idx, mesh=mesh)
+        k_h = self.torus_rope(stream=k_h, seq_idx=seq_idx, mesh=mesh)
+
+        return self._execute_wave_integration(
+            q_h,
+            k_h,
+            v_h,
+            gamma=gamma,
+            use_gemma_offset=use_gemma_offset,
+            history_vessel=history_vessel,
+            mesh=mesh,
+        )
+
+    def _execute_wave_integration(
+        self,
+        q_h: jax.Array,
+        k_h: jax.Array,
+        v_h: jax.Array,
+        gamma: Optional[jax.Array] = None,
+        use_gemma_offset: bool = False,
+        history_vessel: Optional[jax.Array] = None,
+        mesh: Optional[jax.sharding.Mesh] = None,
+    ) -> Tuple[jax.Array, jax.Array]:
+        batch_size, _, seq_len, _ = q_h.shape
+        target_dtype = q_h.dtype
+
+        # Reshape 1D gamma [embed_dim] to 4D [1, num_heads, 1, head_dim] if provided
+        gamma_4d = (
+            gamma.reshape((1, self.num_heads, 1, self.head_dim))
+            if gamma is not None
+            else None
+        )
+
+        # 1. Compute Fourier orthogonal basis in FP32 to prevent phase degradation
+        omega_vessel = self.vorticity_omega_mesh[None, :, :, None]
+        half_dim = self.head_dim // 2
+        grid_axis = (jnp.arange(half_dim, dtype=jnp.float32) / float(half_dim))[None, None, None, :]
+
+        wave_sin = jnp.sin(omega_vessel * grid_axis)
+        wave_cos = jnp.cos(omega_vessel * grid_axis)
+        field_wave_T = jnp.concatenate([wave_sin, wave_cos], axis=-1).astype(target_dtype)
+
+        # 2. O(N) linear wave contraction on K & V streams
+        K_amplified = k_h * (1.0 + k_h * (1.0 + 0.5 * k_h))
+        K_rectified = self.rectifier(
+            x=K_amplified,
+            gamma=gamma_4d,
+            use_gemma_offset=use_gemma_offset,
+            mesh=mesh,
+        )
+        k_wave = jnp.matmul(field_wave_T, K_rectified.transpose((0, 1, 3, 2)))
+        current_vessel = jnp.matmul(k_wave, v_h)
+
+        # 3. Constant O(1) incremental KV-vessel accumulation
+        context_vessel = (
+            history_vessel + current_vessel if history_vessel is not None else current_vessel
+        )
+
+        if mesh is not None:
+            context_vessel = verify_context_vessel_sharding_coherence(mesh, context_vessel)
+        else:
+            try:
+                from jax.experimental.shard_map import get_mesh
+                current_mesh = get_mesh()
+                if current_mesh is not None:
+                    context_vessel = verify_context_vessel_sharding_coherence(
+                        current_mesh, context_vessel
+                    )
+            except (ImportError, ValueError, RuntimeError):
+                pass
+
+        # 4. Q-stream decoding and topological manifold restoration
+        Q_amplified = q_h * (1.0 + q_h * (1.0 + 0.5 * q_h))
+        Q_rectified = self.rectifier(
+            x=Q_amplified,
+            gamma=gamma_4d,
+            use_gemma_offset=use_gemma_offset,
+            mesh=mesh,
+        )
+        q_wave = jnp.matmul(Q_rectified, field_wave_T.transpose((0, 1, 3, 2)))
+        raw_attention_output = jnp.matmul(q_wave, context_vessel)
+
+        # 5. Branchless firewall and FP32 L2 energy conservation
+        sanitized_fp32 = jnp.maximum(raw_attention_output.astype(jnp.float32), 0.0)
+        square_sum = jnp.sum(jax.lax.square(sanitized_fp32), axis=-1, keepdims=True)
+        safe_square_sum = jnp.maximum(square_sum, self.casimir_delta)
+        final_rail_output = (
+            sanitized_fp32 * jax.lax.rsqrt(safe_square_sum + self.hbar_eff)
+        ).astype(target_dtype)
+
+        # 6. Restore 3D [Batch, SeqLen, EmbedDim] layout
+        final_output = final_rail_output.transpose((0, 2, 1, 3)).reshape(
+            (batch_size, seq_len, self.embed_dim)
+        )
+
+        if mesh is not None:
+            out_sharding = NamedSharding(mesh, P(None, None, "model"))
+            final_output = jax.lax.with_sharding_constraint(final_output, out_sharding)
+
+        return final_output, context_vessel
+
