@@ -1,1 +1,237 @@
-wave_hijacker.py   # 4단계: DLPack FFI 하이재커 + Egregore 도킹
+# wave_hijacker.py   4단계: DLPack FFI 하이재커 + Egregore 도킹
+"""
+Universal LLaMA & Gemma Runtime Hijacking Core with DLPack Zero-Copy Bridge
+and Egregore v5.4 Residual Docking Support.
+File: wave_bypass/wave_hijacker.py
+"""
+
+import torch
+import torch.nn as nn
+import jax
+import jax.numpy as jnp
+from typing import Tuple, Any, Optional, Dict, Callable
+from jax.sharding import NamedSharding, PartitionSpec as P
+
+from .multi_head_wave_attention import MultiHeadWaveAttention
+from .spmd_lanes import (
+    establish_global_hardware_sharding_lanes,
+    apply_wave_attention_sharding_rules,
+    auto_bootstrap_hardware_mesh,
+)
+
+
+class WaveKVCache:
+    """O(1) constant-space wave context vessel capsule compatible with HF past_key_value."""
+
+    def __init__(self, vessel_tensor: torch.Tensor) -> None:
+        self.vessel_tensor = vessel_tensor
+
+
+class UniversalAttentionWaveHijacker(nn.Module):
+    """Drop-in replacement for LlamaAttention / GemmaAttention with Egregore docking."""
+
+    def __init__(
+        self,
+        legacy_attention_block: nn.Module,
+        mesh_shape: int = 64,
+        alpha: float = 0.01,
+        egregore_bridge_fn: Optional[Callable] = None,
+        egregore_context: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        super().__init__()
+        self.q_proj = legacy_attention_block.q_proj
+        self.k_proj = legacy_attention_block.k_proj
+        self.v_proj = legacy_attention_block.v_proj
+        self.o_proj = legacy_attention_block.o_proj
+
+        self.hidden_size = legacy_attention_block.hidden_size
+        self.num_heads = legacy_attention_block.num_heads
+        self.head_dim = legacy_attention_block.head_dim
+
+        legacy_class_name = legacy_attention_block.__class__.__name__
+        self.use_gemma_offset = "Gemma" in legacy_class_name
+
+        self.wave_engine = MultiHeadWaveAttention(
+            embed_dim=self.hidden_size,
+            num_heads=self.num_heads,
+            mesh_shape=mesh_shape,
+            alpha=alpha,
+        )
+
+        # Optional Egregore v5.4 homeostatic bridge coupling
+        self.egregore_bridge_fn = egregore_bridge_fn
+        self.egregore_context = egregore_context
+        self._step_counter = 0
+
+        try:
+            from jax.experimental.shard_map import get_mesh
+            active_mesh = get_mesh()
+            if active_mesh is not None:
+                self.global_hardware_mesh = active_mesh
+            else:
+                total_devices = len(jax.devices())
+                if total_devices >= 32:
+                    self.global_hardware_mesh = establish_global_hardware_sharding_lanes(4, 8)
+                else:
+                    self.global_hardware_mesh = establish_global_hardware_sharding_lanes(1, total_devices)
+        except Exception:
+            self.global_hardware_mesh = None
+
+        self.gamma_jax = None
+        if hasattr(legacy_attention_block, "input_layernorm") and hasattr(
+            legacy_attention_block.input_layernorm, "weight"
+        ):
+            self.gamma_jax = self._torch_to_jax_zero_copy(
+                legacy_attention_block.input_layernorm.weight
+            )
+
+    def _torch_to_jax_zero_copy(self, torch_tensor: torch.Tensor) -> jax.Array:
+        """Zero-copy PyTorch -> JAX transfer via DLPack (supports bfloat16 & bool)."""
+        if not torch_tensor.is_cuda:
+            raise ValueError(
+                f"[CUDA Bridge Error] Tensor must reside on CUDA. Found: {torch_tensor.device}"
+            )
+        detached = torch_tensor.detach()
+        if not detached.is_contiguous():
+            detached = detached.contiguous()
+        return jax.dlpack.from_dlpack(detached)
+
+    def _jax_to_torch_zero_copy(self, jax_array: jax.Array) -> torch.Tensor:
+        """Zero-copy JAX -> PyTorch transfer via DLPack."""
+        jax_array.block_until_ready()
+        return torch.from_dlpack(jax_array)
+
+
+    def forward(
+        self,
+        hidden_states: torch.Tensor,
+        attention_mask: Optional[torch.Tensor] = None,
+        position_ids: Optional[torch.LongTensor] = None,
+        past_key_value: Optional[Any] = None,
+        output_attentions: bool = False,
+        use_cache: bool = False,
+        **kwargs,
+    ) -> Tuple[torch.Tensor, Optional[torch.Tensor], Optional[Any]]:
+        """
+        100% LLaMA & Gemma compatible hijacking gateway with O(1) KV-vessel
+        and optional inline Egregore v5.4 homeostatic residual docking.
+        """
+        q_states = self.q_proj(hidden_states)
+        k_states = self.k_proj(hidden_states)
+        v_states = self.v_proj(hidden_states)
+
+        q_jax = self._torch_to_jax_zero_copy(q_states)
+        k_jax = self._torch_to_jax_zero_copy(k_states)
+        v_jax = self._torch_to_jax_zero_copy(v_states)
+
+        if self.global_hardware_mesh is not None:
+            q_jax, k_jax, v_jax = apply_wave_attention_sharding_rules(
+                self.global_hardware_mesh, q_jax, k_jax, v_jax
+            )
+
+        history_vessel_jax = None
+        if past_key_value is not None and isinstance(past_key_value, WaveKVCache):
+            history_vessel_jax = self._torch_to_jax_zero_copy(past_key_value.vessel_tensor)
+
+        mask_jax = None
+        if attention_mask is not None:
+            clean_bool_mask = attention_mask >= 0.0
+            mask_jax = self._torch_to_jax_zero_copy(clean_bool_mask)
+
+            if self.global_hardware_mesh is not None:
+                mask_spec = (
+                    P("data", None, None, None)
+                    if attention_mask.ndim == 4
+                    else P("data", None, None)
+                )
+                mask_sharding = NamedSharding(self.global_hardware_mesh, mask_spec)
+                mask_jax = jax.lax.with_sharding_constraint(mask_jax, mask_sharding)
+
+        # 1. Execute O(N) Wave-Attention in JAX XLA
+        wave_output_jax, updated_vessel_jax = self.wave_engine(
+            q=q_jax,
+            k=k_jax,
+            v=v_jax,
+            mask=mask_jax,
+            gamma=self.gamma_jax,
+            use_gemma_offset=self.use_gemma_offset,
+            history_vessel=history_vessel_jax,
+            mesh=self.global_hardware_mesh,
+        )
+
+        # 2. Inline Egregore v5.4 Residual Docking (inside XLA before DLPack return)
+        if self.egregore_bridge_fn is not None and self.egregore_context is not None:
+            step_key = jax.random.fold_in(self.egregore_context["rng"], self._step_counter)
+            self._step_counter += 1
+            wave_output_jax, _, _, _ = self.egregore_bridge_fn(
+                gemma_hidden_state=wave_output_jax,
+                master_params=self.egregore_context["params"],
+                static_anchors=self.egregore_context["anchors"],
+                config=self.egregore_context["config"],
+                rng_key=step_key,
+                is_training=self.training,
+            )
+
+        # 3. Zero-copy DLPack return to PyTorch CUDA rails
+        wave_output_torch = self._jax_to_torch_zero_copy(wave_output_jax)
+        updated_vessel_torch = self._jax_to_torch_zero_copy(updated_vessel_jax)
+
+        new_kv_cache = WaveKVCache(vessel_tensor=updated_vessel_torch)
+        attn_output = self.o_proj(wave_output_torch)
+
+        return attn_output, None, new_kv_cache
+
+
+def patch_llama_model_with_wave_attention(
+    model: nn.Module,
+    mesh_shape: int = 64,
+    alpha: float = 0.01,
+    egregore_bridge_fn: Optional[Callable] = None,
+    egregore_context: Optional[Dict[str, Any]] = None,
+) -> nn.Module:
+    """Hot-swaps LlamaAttention / GemmaAttention layers with Wave-Attention + Egregore docking."""
+    hijacked_count = 0
+    mesh_target = int(mesh_shape)
+
+    for name, module in model.named_modules():
+        class_name = module.__class__.__name__
+        if "LlamaAttention" in class_name or "GemmaAttention" in class_name:
+            parent_name = ".".join(name.split(".")[:-1])
+            child_name = name.split(".")[-1]
+            parent_module = model.get_submodule(parent_name) if parent_name else model
+
+            hijacker_layer = UniversalAttentionWaveHijacker(
+                module,
+                mesh_shape=mesh_target,
+                alpha=alpha,
+                egregore_bridge_fn=egregore_bridge_fn,
+                egregore_context=egregore_context,
+            )
+            setattr(parent_module, child_name, hijacker_layer)
+            hijacked_count += 1
+
+    print(
+        f"[HIJACK SUCCESS] Hot-swapped {hijacked_count} legacy attention layers "
+        f"with Wave-Attention + Egregore docking rails."
+    )
+    return model
+
+
+def initialize_wave_serving_engine(
+    pytorch_model: nn.Module,
+    mesh_shape: int = 64,
+    alpha: float = 0.01,
+    egregore_bridge_fn: Optional[Callable] = None,
+    egregore_context: Optional[Dict[str, Any]] = None,
+) -> nn.Module:
+    """Bootstraps global SPMD mesh and patches target PyTorch model in-place."""
+    global_mesh = auto_bootstrap_hardware_mesh()
+    hijacked_model = patch_llama_model_with_wave_attention(
+        pytorch_model,
+        mesh_shape=mesh_target if isinstance(mesh_shape, int) else int(mesh_shape),
+        alpha=alpha,
+        egregore_bridge_fn=egregore_bridge_fn,
+        egregore_context=egregore_context,
+    )
+    hijacked_model.global_hardware_mesh = global_mesh
+    return hijacked_model
