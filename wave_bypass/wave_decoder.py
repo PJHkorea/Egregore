@@ -18,7 +18,12 @@ class UpgradedSoftmaxBypassingDecoder:
     """
     Single-rail wave contraction decoder using 2nd-order Taylor amplification,
     local homeostatic rectification, and Euler orthogonal Fourier bases.
+
+    Note:
+        Currently compiled with `static_argnums=(0,)` for standalone execution stability.
+        Remove the inner `@partial(jax.jit, ...)` wrapper when fusing into outer `jax.lax.scan` loops.
     """
+
 
     def __init__(self, mesh_shape: int = 64, feature_dim: int = 4096, alpha: float = 0.01) -> None:
         if feature_dim % 2 != 0:
