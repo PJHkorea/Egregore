@@ -86,20 +86,30 @@ class UniversalAttentionWaveHijacker(nn.Module):
             )
 
     def _torch_to_jax_zero_copy(self, torch_tensor: torch.Tensor) -> jax.Array:
-        """Zero-copy PyTorch -> JAX transfer via DLPack (supports bfloat16 & bool)."""
-        if not torch_tensor.is_cuda:
-            raise ValueError(
-                f"[CUDA Bridge Error] Tensor must reside on CUDA. Found: {torch_tensor.device}"
-            )
+        """Zero-copy DLPack transfer on CUDA, with safe CPU fallback."""
         detached = torch_tensor.detach()
         if not detached.is_contiguous():
             detached = detached.contiguous()
-        return jax.dlpack.from_dlpack(detached)
+        if detached.is_cuda:
+            return jax.dlpack.from_dlpack(detached)
+        # CPU-only PyTorch fallback (avoids torch.cuda._lazy_init error)
+        if detached.dtype == torch.bfloat16:
+            return jnp.asarray(detached.to(torch.float32).numpy(), dtype=jnp.bfloat16)
+        return jnp.asarray(detached.numpy())
 
     def _jax_to_torch_zero_copy(self, jax_array: jax.Array) -> torch.Tensor:
-        """Zero-copy JAX -> PyTorch transfer via DLPack."""
+        """Zero-copy DLPack return on CUDA, with safe CPU fallback."""
         jax_array.block_until_ready()
-        return torch.from_dlpack(jax_array)
+        if torch.cuda.is_available():
+            return torch.from_dlpack(jax_array)
+        # CPU-only PyTorch fallback
+        if jax_array.dtype == jnp.bfloat16:
+            return torch.from_numpy(
+                jax.device_get(jax_array.astype(jnp.float32)).copy()
+            ).to(torch.bfloat16)
+        return torch.from_numpy(jax.device_get(jax_array).copy())
+
+
 
 
     def forward(
@@ -216,7 +226,6 @@ def patch_llama_model_with_wave_attention(
     )
     return model
 
-
 def initialize_wave_serving_engine(
     pytorch_model: nn.Module,
     mesh_shape: int = 64,
@@ -228,7 +237,7 @@ def initialize_wave_serving_engine(
     global_mesh = auto_bootstrap_hardware_mesh()
     hijacked_model = patch_llama_model_with_wave_attention(
         pytorch_model,
-        mesh_shape=mesh_target if isinstance(mesh_shape, int) else int(mesh_shape),
+        mesh_shape=int(mesh_shape),
         alpha=alpha,
         egregore_bridge_fn=egregore_bridge_fn,
         egregore_context=egregore_context,
