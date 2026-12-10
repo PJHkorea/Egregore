@@ -1,8 +1,9 @@
 # Egregore: Pure JAX Stateless Topo-Geometric Engine (v5.4)
 
-> **Related Modules & Roadmap**
-> - Kernel Modularization: [PJHkorea/homeostasis-kernel](https://github.com)
-> - Next Integration: `jax-softmax-bypass` coupling for local LLM (Gemma) fine-tuning and branchless routing.
+> **Integrated Architecture & Roadmap**
+> - **Wave Backbone Integration (`[COMPLETED]`):** Hardened [`wave_bypass/`](./wave_bypass/README.md) subpackage (`jax-softmax-bypass` port) integrated with zero-copy DLPack FFI and verified end-to-end (`test_unified_wave_egregore.py`).
+> - **Next Milestone:** Real-world pretrained weights deployment (HuggingFace `Gemma-2B` / `Gemma-9B`) for long-context perplexity and hallucination benchmarking.
+
 
 ---
 
@@ -385,6 +386,43 @@ To bridge single-layer kernel diagnostics with full-depth foundation model deplo
 [P2: 18-Layer Backprop] Loss: 0.998587 | Grad L2 Norm: 0.011280 | Compile: 19015.4 ms | Step: 9769.73 ms
 [P3: Bypass Wave Docking] NaN/Inf: False | Core L2: 0.999999 | Rel. Intervention Ratio: 0.00005 ~ 0.00009
 ====================================================================================
+```
+
+---
+## 7. Integrated Sub-Quadratic Wave Backbone (`wave_bypass/` & E2E Verification)
+
+To eliminate quadratic O(N²) Softmax bottlenecks and linear O(N) KV-cache memory growth on long contexts without destabilizing hidden representations, `Egregore` integrates the hardened **`wave_bypass/`** subpackage directly into its XLA execution graph.
+
+### Unified Daytime-Inference & Sleep-Time Architecture
+```text
+[PyTorch / HuggingFace Backbone (LLaMA / Gemma)]
+       │  (Zero-Copy Bidirectional DLPack FFI)
+       ▼
+[wave_bypass.UniversalAttentionWaveHijacker]
+  ├── O(N) Taylor-Fourier Wave Contraction & FP32 Torus RoPE
+  ├── Constant O(1) Incremental KV-Vessel Cache [B, H, M, d_head]
+  └── Inline Egregore v5.4 Residual Bridge: h_out = h + (λ_bounded · rms(h) · w_conserved)
+       │
+       ├──► [Daytime Egress] Zero-Copy Return to PyTorch o_proj (0.000000 exploration overhead)
+       └──► [Sleep-Time Loop] evaluate_experience_value() ─► SleepReplayBufferManager ─► v5.4 Training
+```
+
+### Integrated Module Directory
+*   **[`wave_bypass/`](./wave_bypass/README.md):** Standalone JAX/XLA subpackage containing `local_rectifier.py`, `torus_rope.py`, `taylor_glu.py`, `spmd_lanes.py`, `wave_decoder.py`, `multi_head_wave_attention.py`, and `wave_hijacker.py`.
+*   **`test_unified_wave_egregore.py`:** Full end-to-end verification on CUDA GPU bridging PyTorch `GemmaAttention` hot-swapping, O(1) `WaveKVCache` accumulation, epistemic boundary gating, lossless `uint16` disk serialization, and offline sleep-time consolidation.
+
+### End-to-End Unified Pipeline Benchmark (`test_unified_wave_egregore.py`)
+```text
+========================================================================================
+[E2E] Unified Wave-Bypass + Egregore v5.4 + SleepReplayBuffer Verification
+========================================================================================
+[HIJACK SUCCESS] Hot-swapped 1 legacy attention layers with Wave-Attention + Egregore docking rails.
+[PASS] Stage 1: Model hot-swapped with Wave-Attention + Egregore v5.4 bridge.
+[PASS] Stage 2: O(1) KV-Vessel shape locked at (2, 16, 64, 128) | NaN/Inf: False.
+[PASS] Stage 3: Wave hidden state persisted to SleepReplayBuffer (Surprise Score: 0.5227).
+[PASS] Stage 4: Sleep-Time consolidation step converged | Total Loss: 0.032635.
+----------------------------------------------------------------------------------------
+[SUCCESS] Full Unified Wave-Bypass + Egregore v5.4 Pipeline Verified!
 ```
 
 ---
