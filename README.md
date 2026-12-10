@@ -420,7 +420,7 @@ To eliminate quadratic O(N²) Softmax bottlenecks and linear O(N) KV-cache memor
 [PASS] Stage 1: Model hot-swapped with Wave-Attention + Egregore v5.4 bridge.
 [PASS] Stage 2: O(1) KV-Vessel shape locked at (2, 16, 64, 128) | NaN/Inf: False.
 [PASS] Stage 3: Wave hidden state persisted to SleepReplayBuffer (Surprise Score: 0.5227).
-[PASS] Stage 4: Sleep-Time consolidation step converged | Total Loss: 0.032635.
+[PASS] Stage 4: Sleep-Time consolidation step converged | Total Loss: 0.032745.
 ----------------------------------------------------------------------------------------
 [SUCCESS] Full Unified Wave-Bypass + Egregore v5.4 Pipeline Verified!
 ```
