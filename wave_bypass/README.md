@@ -42,3 +42,19 @@ model = patch_llama_model_with_wave_attention(
     egregore_context=egregore_ctx,
 )
 ```
+
+---
+
+### wave_bypass/test_wave_bypass_modules.py
+```text
+====================================================================================
+[UNIT TEST] wave_bypass Hardened Modules Verification (bfloat16 & JIT)
+====================================================================================
+[PASS] 1. LocalHomeostaticRectifier | Shape: (2, 16, 1024, 128) | Max Abs: 0.9453
+[PASS] 2. TorusTopologyRotaryEmbedding | Pos(512 vs 513) Diff: 1.118222
+[PASS] 3. HomeostaticTaylorGluCore | Spike Clamped Max: 0.0001 (Limit: 10.0)
+[PASS] 4. UpgradedSoftmaxBypassingDecoder | Output Shape: (2, 128, 2048)
+[PASS] 5. MultiHeadWaveAttention | O(1) Vessel Shape: (2, 16, 64, 128)
+------------------------------------------------------------------------------------
+[SUCCESS] All wave_bypass unit modules verified cleanly!
+```
