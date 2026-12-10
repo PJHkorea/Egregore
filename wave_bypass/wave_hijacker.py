@@ -30,6 +30,7 @@ class WaveKVCache:
 class UniversalAttentionWaveHijacker(nn.Module):
     """Drop-in replacement for LlamaAttention / GemmaAttention with Egregore docking."""
 
+
     def __init__(
         self,
         legacy_attention_block: nn.Module,
@@ -51,11 +52,20 @@ class UniversalAttentionWaveHijacker(nn.Module):
         legacy_class_name = legacy_attention_block.__class__.__name__
         self.use_gemma_offset = "Gemma" in legacy_class_name
 
+        # Extract native RoPE theta/base from HF Gemma/LLaMA block (10000.0 or 500000.0)
+        rope_base = getattr(legacy_attention_block, "rope_theta", None)
+        if rope_base is None and hasattr(legacy_attention_block, "rotary_emb"):
+            rope_base = getattr(legacy_attention_block.rotary_emb, "base", 10000.0)
+        if rope_base is None:
+            rope_base = 10000.0
+
         self.wave_engine = MultiHeadWaveAttention(
             embed_dim=self.hidden_size,
             num_heads=self.num_heads,
             mesh_shape=mesh_shape,
             alpha=alpha,
+            rope_base=float(rope_base),
+            half_split=True,
         )
 
         # Optional Egregore v5.4 homeostatic bridge coupling
