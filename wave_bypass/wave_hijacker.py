@@ -19,17 +19,15 @@ from .spmd_lanes import (
     auto_bootstrap_hardware_mesh,
 )
 
-
 class WaveKVCache:
     """O(1) constant-space wave context vessel capsule compatible with HF past_key_value."""
 
-    def __init__(self, vessel_tensor: torch.Tensor) -> None:
+    def __init__(self, vessel_tensor: torch.Tensor, seen_tokens: int = 0) -> None:
         self.vessel_tensor = vessel_tensor
-
+        self.seen_tokens = seen_tokens
 
 class UniversalAttentionWaveHijacker(nn.Module):
     """Drop-in replacement for LlamaAttention / GemmaAttention with Egregore docking."""
-
 
     def __init__(
         self,
@@ -47,6 +45,7 @@ class UniversalAttentionWaveHijacker(nn.Module):
 
         self.hidden_size = legacy_attention_block.hidden_size
         self.num_heads = legacy_attention_block.num_heads
+        self.num_kv_heads = getattr(legacy_attention_block, "num_key_value_heads", self.num_heads)
         self.head_dim = legacy_attention_block.head_dim
 
         legacy_class_name = legacy_attention_block.__class__.__name__
@@ -62,6 +61,7 @@ class UniversalAttentionWaveHijacker(nn.Module):
         self.wave_engine = MultiHeadWaveAttention(
             embed_dim=self.hidden_size,
             num_heads=self.num_heads,
+            num_kv_heads=self.num_kv_heads,
             mesh_shape=mesh_shape,
             alpha=alpha,
             rope_base=float(rope_base),
@@ -119,9 +119,6 @@ class UniversalAttentionWaveHijacker(nn.Module):
             ).to(torch.bfloat16)
         return torch.from_numpy(jax.device_get(jax_array).copy())
 
-
-
-
     def forward(
         self,
         hidden_states: torch.Tensor,
@@ -133,9 +130,11 @@ class UniversalAttentionWaveHijacker(nn.Module):
         **kwargs,
     ) -> Tuple[torch.Tensor, Optional[torch.Tensor], Optional[Any]]:
         """
-        100% LLaMA & Gemma compatible hijacking gateway with O(1) KV-vessel
-        and optional inline Egregore v5.4 homeostatic residual docking.
+        100% LLaMA & Gemma compatible hijacking gateway with O(1) KV-vessel,
+        autoregressive position_offset tracking, and inline Egregore v5.4 docking.
         """
+        current_seq_len = hidden_states.shape[1]
+
         q_states = self.q_proj(hidden_states)
         k_states = self.k_proj(hidden_states)
         v_states = self.v_proj(hidden_states)
@@ -150,8 +149,10 @@ class UniversalAttentionWaveHijacker(nn.Module):
             )
 
         history_vessel_jax = None
+        position_offset = 0
         if past_key_value is not None and isinstance(past_key_value, WaveKVCache):
             history_vessel_jax = self._torch_to_jax_zero_copy(past_key_value.vessel_tensor)
+            position_offset = past_key_value.seen_tokens
 
         mask_jax = None
         if attention_mask is not None:
@@ -167,7 +168,7 @@ class UniversalAttentionWaveHijacker(nn.Module):
                 mask_sharding = NamedSharding(self.global_hardware_mesh, mask_spec)
                 mask_jax = jax.lax.with_sharding_constraint(mask_jax, mask_sharding)
 
-        # 1. Execute O(N) Wave-Attention in JAX XLA
+        # 1. Execute O(N) Wave-Attention in JAX XLA with autoregressive position_offset
         wave_output_jax, updated_vessel_jax = self.wave_engine(
             q=q_jax,
             k=k_jax,
@@ -176,6 +177,7 @@ class UniversalAttentionWaveHijacker(nn.Module):
             gamma=self.gamma_jax,
             use_gemma_offset=self.use_gemma_offset,
             history_vessel=history_vessel_jax,
+            position_offset=position_offset,
             mesh=self.global_hardware_mesh,
         )
 
@@ -196,11 +198,13 @@ class UniversalAttentionWaveHijacker(nn.Module):
         wave_output_torch = self._jax_to_torch_zero_copy(wave_output_jax)
         updated_vessel_torch = self._jax_to_torch_zero_copy(updated_vessel_jax)
 
-        new_kv_cache = WaveKVCache(vessel_tensor=updated_vessel_torch)
+        new_kv_cache = WaveKVCache(
+            vessel_tensor=updated_vessel_torch,
+            seen_tokens=position_offset + current_seq_len,
+        )
         attn_output = self.o_proj(wave_output_torch)
 
         return attn_output, None, new_kv_cache
-
 
 def patch_llama_model_with_wave_attention(
     model: nn.Module,
@@ -209,13 +213,17 @@ def patch_llama_model_with_wave_attention(
     egregore_bridge_fn: Optional[Callable] = None,
     egregore_context: Optional[Dict[str, Any]] = None,
 ) -> nn.Module:
-    """Hot-swaps LlamaAttention / GemmaAttention layers with Wave-Attention + Egregore docking."""
+    """Hot-swaps LlamaAttention / GemmaAttention / Gemma2Attention layers with Wave-Attention."""
     hijacked_count = 0
     mesh_target = int(mesh_shape)
 
     for name, module in model.named_modules():
         class_name = module.__class__.__name__
-        if "LlamaAttention" in class_name or "GemmaAttention" in class_name:
+        if (
+            "LlamaAttention" in class_name
+            or "GemmaAttention" in class_name
+            or "Gemma2Attention" in class_name
+        ):
             parent_name = ".".join(name.split(".")[:-1])
             child_name = name.split(".")[-1]
             parent_module = model.get_submodule(parent_name) if parent_name else model
