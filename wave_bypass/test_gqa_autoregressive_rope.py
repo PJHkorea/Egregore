@@ -15,7 +15,7 @@ from wave_bypass import (
     patch_llama_model_with_wave_attention,
 )
 
-class MockGemma2GQAAttention(nn.Module):
+class MockGemma2Attention(nn.Module):
     """Simulates Gemma-2 / LLaMA-3 GQA attention block (16 Q-heads, 4 KV-heads)."""
 
     def __init__(self, hidden_size: int = 2048, num_heads: int = 16, num_key_value_heads: int = 4):
@@ -38,7 +38,7 @@ class MockGemma2GQAAttention(nn.Module):
 class MockGemma2Model(nn.Module):
     def __init__(self, hidden_size: int = 2048, num_heads: int = 16, num_kv_heads: int = 4):
         super().__init__()
-        self.self_attn = MockGemma2GQAAttention(
+        self.self_attn = MockGemma2Attention(
             hidden_size=hidden_size,
             num_heads=num_heads,
             num_key_value_heads=num_kv_heads,
