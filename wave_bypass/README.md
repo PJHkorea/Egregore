@@ -1,0 +1,44 @@
+# `wave_bypass`: Sub-Quadratic Wave-Attention & O(1) KV-Vessel Engine
+
+`wave_bypass` is a standalone, hardware-hardened JAX/XLA acceleration subpackage integrated within the **Egregore** monorepo. It replaces legacy O(N²) Softmax attention and O(N) KV-cache bottlenecks with O(N) Taylor-Fourier wave contraction and constant O(1) incremental KV-vessels, while providing a zero-copy DLPack docking rail for **Egregore v5.4** homeostatic residual control.
+
+---
+
+## 1. Module Architecture
+
+| Module | Role & Responsibility |
+| :--- | :--- |
+| `local_rectifier.py` | On-chip register normalization kernel (`FP32` `rsqrt` & Gemma `1.0 + gamma` offset protection) with 3rd-order skewness damping. |
+| `torus_rope.py` | Closed torus manifold Rotary Position Embedding (`FP32` phase confinement via `jax.lax.rem`) with register-free complex rolling. |
+| `taylor_glu.py` | Transcendental-free SwiGLU activation using Horner's Method inline FMA fusion within a bounded `[-2.5, 2.5]` Taylor domain. |
+| `spmd_lanes.py` | Rank-aware SPMD sharding fences (`3D`/`4D`) and automatic local/cluster hardware mesh bootstrapper. |
+| `wave_decoder.py` | Single-rail Taylor-Fourier wave contraction decoder with `FP32` orthogonal basis synthesis. |
+| `multi_head_wave_attention.py` | Multi-head wave attention orchestrator managing O(1) incremental `context_vessel` state updates. |
+| `wave_hijacker.py` | Zero-copy PyTorch \(\leftrightarrow\) JAX `DLPack` runtime hijacker (`LlamaAttention` / `GemmaAttention`) with inline `Egregore v5.4` docking. |
+
+---
+
+## 2. Production Hardening Over Standalone PoC
+Compared to standalone experimental prototypes, this integrated package enforces strict numerical and memory invariants:
+* **True `bfloat16` Zero-Copy FFI:** Replaced legacy `__cuda_array_interface__` (`float32`-only) capsules with bidirectional `DLPack` transfers (`jax.dlpack.from_dlpack` / `torch.from_dlpack`) supporting native `bfloat16` and boolean masks.
+* **Mixed-Precision Phase Integrity:** Forced `FP32` evaluation for sequence indices (`seq_len >= 256`), Fourier grid axes, `rsqrt` energy normalization, and Gemma's `1.0 + gamma` scaling offsets.
+* **Bounded Polynomial Stability:** Restricted `HomeostaticTaylorGluCore` inputs to `[-2.5, 2.5]` with output clamping to prevent cubic skewness inversion spikes under massive outliers.
+* **Inline Egregore Docking:** Executes `apply_gemma_residual_bridge` directly inside the XLA execution graph prior to returning tensors to PyTorch, avoiding redundant host-device roundtrips.
+
+---
+
+## 3. Quick Integration Example
+
+```python
+from wave_bypass import patch_llama_model_with_wave_attention, initialize_wave_serving_engine
+import CR_egregore_jax_test_v5_4_ventilation as egregore
+
+# Hot-swap legacy Softmax attention layers with Wave-Attention + Egregore v5.4 bridge
+model = patch_llama_model_with_wave_attention(
+    model,
+    mesh_shape=64,
+    alpha=0.01,
+    egregore_bridge_fn=egregore.apply_gemma_residual_bridge,
+    egregore_context=egregore_ctx,
+)
+```
