@@ -150,11 +150,11 @@ class MultiHeadWaveAttention:
         k_h = k.reshape((batch_size, seq_len, self.num_heads, self.head_dim)).transpose((0, 2, 1, 3))
         v_h = v.reshape((batch_size, seq_len, self.num_heads, self.head_dim)).transpose((0, 2, 1, 3))
 
-        # 2. Branchless attention mask zero-out
-        default_mask = jnp.ones((batch_size, 1, 1, seq_len), dtype=jnp.bool_)
-        safe_mask = jax.lax.select(mask is None, default_mask, mask)
-        k_h = jnp.where(safe_mask, k_h, 0.0)
-        v_h = jnp.where(safe_mask, v_h, 0.0)
+        # 2. Attention mask zero-out (compile-time None guard)
+        if mask is not None:
+            k_h = jnp.where(mask, k_h, 0.0)
+            v_h = jnp.where(mask, v_h, 0.0)
+
 
         # 3. Torus positional phase embedding with FP32 sequence indices
         seq_idx = jnp.arange(seq_len, dtype=jnp.float32)
@@ -258,4 +258,3 @@ class MultiHeadWaveAttention:
             final_output = jax.lax.with_sharding_constraint(final_output, out_sharding)
 
         return final_output, context_vessel
-
