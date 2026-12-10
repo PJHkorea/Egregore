@@ -148,11 +148,6 @@ def run_full_suite(engine_module, dim=2048, layers=18):
     print("=" * 84)
 
 
-if __name__ == "__main__":
-    run_full_suite(eng, dim=2048, layers=18)
-
-
-
 import sys
 
 if __name__ == "__main__":
