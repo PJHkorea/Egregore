@@ -1,3 +1,4 @@
+
 """
 End-to-End Unified Pipeline Test:
 wave_bypass (Wave-Attention + O(1) KV-Vessel) + Egregore v5.4 + SleepReplayBuffer
@@ -22,6 +23,7 @@ from wave_bypass import (
     WaveKVCache,
     patch_llama_model_with_wave_attention,
 )
+
 
 
 class MockGemmaAttention(nn.Module):
@@ -143,14 +145,19 @@ def run_unified_e2e_test():
     assert not torch.isnan(out2).any() and not torch.isinf(out2).any()
     print(f"[PASS] Stage 2: O(1) KV-Vessel shape locked at {vessel_shape_2} | NaN/Inf: False.")
 
-    # ------------------------------------------------------------------------
+
+     # ------------------------------------------------------------------------
     # [STAGE 3] Epistemic Experience Gate & Lossless Sleep Replay Buffer Write
     # ------------------------------------------------------------------------
     temp_dir = tempfile.mkdtemp(prefix="egregore_sleep_e2e_")
+    buffer_mgr = SleepReplayBufferManager(
+        buffer_dir=temp_dir,
+        max_capacity=16,
+        target_seq_len=seq_len,
+        spatial_dim=hidden_dim,
+    )
     try:
-        buffer_mgr = SleepReplayBufferManager(buffer_dir=temp_dir, max_capacity_batches=16)
-
-        # Bridge PyTorch hidden stream into JAX for experience gating
+        # Bridge PyTorch hidden stream into JAX via DLPack
         h_jax = jax.dlpack.from_dlpack(out1.detach())
         _, _, _, telemetry = egregore.apply_gemma_residual_bridge(
             gemma_hidden_state=h_jax,
@@ -160,41 +167,51 @@ def run_unified_e2e_test():
             is_training=False,
         )
 
-        # Force high epistemic boundary trigger for verification
-        worth_saving, priority_score = evaluate_experience_value(
-            cosine_similarity=jnp.zeros_like(telemetry["cosine_similarity"]),
-            eta_threshold=0.0,
-            transmission_rate=telemetry["transmission_rate"],
-        )
+        # Simulate epistemic boundary state (cos=0.50, trans=0.30) to trigger replay gate
+        boundary_metrics = dict(telemetry)
+        boundary_metrics["cosine_similarity"] = jnp.full_like(telemetry["cosine_similarity"], 0.50)
+        boundary_metrics["transmission_rate"] = jnp.full_like(telemetry["transmission_rate"], 0.30)
+        worth_saving, surprise_score = evaluate_experience_value(boundary_metrics)
         assert bool(worth_saving), "Expected experience gate to trigger on boundary state!"
 
-        buffer_mgr.push_async(hidden_states=h_jax, priority=float(priority_score))
+        buffer_mgr.push_async(
+            hidden_state=h_jax,
+            surprise_score=float(surprise_score),
+        )
         buffer_mgr.flush()
-        print(f"[PASS] Stage 3: Wave hidden state persisted to SleepReplayBuffer (Priority: {float(priority_score):.4f}).")
+        print(
+            f"[PASS] Stage 3: Wave hidden state persisted to SleepReplayBuffer "
+            f"(Surprise Score: {float(surprise_score):.4f})."
+        )
 
         # --------------------------------------------------------------------
         # [STAGE 4] Sleep-Time Consolidation Step (Offline Egregore Training)
         # --------------------------------------------------------------------
-        optimizer = egregore.configure_enterprise_silicon_mux_optimizer(egregore_ctx["config"])
+        optimizer = egregore.configure_enterprise_silicon_mux_optimizer()
         opt_state = optimizer.init(egregore_ctx["params"])
 
-        sleep_batches = list(buffer_mgr.yield_sleep_batches(batch_size=batch_size))
-        assert len(sleep_batches) > 0, "Expected at least one replay batch from sleep buffer!"
-
-        replay_h = sleep_batches[0]  # [B, T, D] in bfloat16
-        target_y = jnp.broadcast_to(
-            egregore_ctx["anchors"][1].astype(jnp.bfloat16), replay_h.shape
-        )
-
-        new_params, new_opt_state, total_loss, aux = egregore.execute_enterprise_training_step(
-            master_params=egregore_ctx["params"],
-            opt_state=opt_state,
-            optimizer=optimizer,
-            observer_state=replay_h,
-            target_signal=target_y,
+        opt_state = optimizer.init(egregore_ctx["params"])
+        loss_fn_compiled = egregore.create_pure_step_loss_function(
             static_anchors=egregore_ctx["anchors"],
             config=egregore_ctx["config"],
-            rng_key=egregore_ctx["rng"],
+        )
+
+        sleep_batches = list(
+            buffer_mgr.yield_sleep_batches(
+                batch_size=batch_size,
+                rng_key=egregore_ctx["rng"],
+                consume_after_load=True,
+            )
+        )
+        assert len(sleep_batches) > 0, "Expected at least one replay batch from sleep buffer!"
+
+        (obs_batch, step_subkey), _ = sleep_batches[0]
+        new_params, new_opt_state, total_loss, aux = egregore.execute_enterprise_training_step(
+            params=egregore_ctx["params"],
+            opt_state=opt_state,
+            observer_batch=(obs_batch, step_subkey),
+            optimizer=optimizer,
+            loss_fn_compiled=loss_fn_compiled,
         )
 
         loss_val = float(total_loss.block_until_ready())
@@ -202,11 +219,12 @@ def run_unified_e2e_test():
         print(f"[PASS] Stage 4: Sleep-Time consolidation step converged | Total Loss: {loss_val:.6f}.")
 
     finally:
+        buffer_mgr.close()
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     print("-" * 88)
     print("[SUCCESS] Full Unified Wave-Bypass + Egregore v5.4 Pipeline Verified!")
 
-
 if __name__ == "__main__":
     run_unified_e2e_test()
+
