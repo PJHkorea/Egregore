@@ -19,12 +19,14 @@ class MultiHeadWaveAttention:
     FP32 torus rotary phase confinement, and branchless weight hijacking support.
     """
 
-    def __init__(
+       def __init__(
         self,
         embed_dim: int = 4096,
         num_heads: int = 32,
         mesh_shape: int = 64,
         alpha: float = 0.01,
+        rope_base: float = 10000.0,
+        half_split: bool = True,
     ) -> None:
         if embed_dim % num_heads != 0:
             raise ValueError(
@@ -56,8 +58,9 @@ class MultiHeadWaveAttention:
         self.torus_rope = TorusTopologyRotaryEmbedding(
             head_dim=self.head_dim,
             max_seq_len=131072,
-            base=10000.0,
+            base=rope_base,
             torus_radius=1.0,
+            half_split=half_split,
         )
 
         decoder_mesh_target = (
@@ -75,6 +78,7 @@ class MultiHeadWaveAttention:
         self.vorticity_omega_mesh = jax.lax.stop_gradient(
             jnp.stack([decoder.vorticity_omega for decoder in self.decoders], axis=0)
         )
+
 
     # ========================================================================
     # XLA DISTRIBUTED SPMD DE-SERIALIZATION INTERLOCK (JAX PyTree Node Class)
