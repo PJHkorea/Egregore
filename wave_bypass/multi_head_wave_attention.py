@@ -11,17 +11,18 @@ from .local_rectifier import LocalHomeostaticRectifier
 from .torus_rope import TorusTopologyRotaryEmbedding
 from .spmd_lanes import verify_context_vessel_sharding_coherence
 
-
 @jax.tree_util.register_pytree_node_class
 class MultiHeadWaveAttention:
     """
-    Multi-Head Wave-Attention Block with O(1) incremental KV-vessel accumulation,
-    FP32 torus rotary phase confinement, and branchless weight hijacking support.
+    Multi-Head & Grouped-Query (GQA) Wave-Attention Block with O(1) incremental
+    KV-vessel accumulation, FP32 torus rotary phase confinement, and weight hijacking.
     """
+
     def __init__(
         self,
         embed_dim: int = 4096,
         num_heads: int = 32,
+        num_kv_heads: Optional[int] = None,
         mesh_shape: int = 64,
         alpha: float = 0.01,
         rope_base: float = 10000.0,
@@ -34,6 +35,12 @@ class MultiHeadWaveAttention:
 
         self.embed_dim = embed_dim
         self.num_heads = num_heads
+        self.num_kv_heads = num_kv_heads if num_kv_heads is not None else num_heads
+        if self.num_heads % self.num_kv_heads != 0:
+            raise ValueError(
+                f"[GQA ERROR] num_heads({self.num_heads}) must be divisible by num_kv_heads({self.num_kv_heads})."
+            )
+        self.num_kv_groups = self.num_heads // self.num_kv_heads
         self.head_dim = embed_dim // num_heads
 
         if self.head_dim % 2 != 0:
@@ -93,6 +100,8 @@ class MultiHeadWaveAttention:
             self.casimir_delta,
             self.rectifier,
             self.torus_rope,
+            self.num_kv_heads,
+            self.num_kv_groups,
         )
         return children, aux_data
 
@@ -117,6 +126,8 @@ class MultiHeadWaveAttention:
         obj.casimir_delta = float(aux_data[6])
         obj.rectifier = aux_data[7]
         obj.torus_rope = aux_data[8]
+        obj.num_kv_heads = int(aux_data[9])
+        obj.num_kv_groups = int(aux_data[10])
         obj.vorticity_omega_mesh = children[0]
 
         decoder_mesh_target = (
@@ -132,7 +143,6 @@ class MultiHeadWaveAttention:
         ]
         return obj
 
-
     @partial(jax.jit, static_argnums=(0,))
     def __call__(
         self,
@@ -143,23 +153,27 @@ class MultiHeadWaveAttention:
         gamma: Optional[jax.Array] = None,
         use_gemma_offset: bool = False,
         history_vessel: Optional[jax.Array] = None,
+        position_offset: int = 0,
         mesh: Optional[jax.sharding.Mesh] = None,
     ) -> Tuple[jax.Array, jax.Array]:
         batch_size, seq_len, _ = q.shape
 
-        # 1. Reshape and transpose to 4D [Batch, NumHeads, SeqLen, HeadDim]
+        # 1. Reshape and transpose to 4D (supports both MHA and GQA K/V layouts)
         q_h = q.reshape((batch_size, seq_len, self.num_heads, self.head_dim)).transpose((0, 2, 1, 3))
-        k_h = k.reshape((batch_size, seq_len, self.num_heads, self.head_dim)).transpose((0, 2, 1, 3))
-        v_h = v.reshape((batch_size, seq_len, self.num_heads, self.head_dim)).transpose((0, 2, 1, 3))
+        k_h = k.reshape((batch_size, seq_len, self.num_kv_heads, self.head_dim)).transpose((0, 2, 1, 3))
+        v_h = v.reshape((batch_size, seq_len, self.num_kv_heads, self.head_dim)).transpose((0, 2, 1, 3))
+
+        if self.num_kv_groups > 1:
+            k_h = jnp.repeat(k_h, self.num_kv_groups, axis=1)
+            v_h = jnp.repeat(v_h, self.num_kv_groups, axis=1)
 
         # 2. Attention mask zero-out (compile-time None guard)
         if mask is not None:
             k_h = jnp.where(mask, k_h, 0.0)
             v_h = jnp.where(mask, v_h, 0.0)
 
-
-        # 3. Torus positional phase embedding with FP32 sequence indices
-        seq_idx = jnp.arange(seq_len, dtype=jnp.float32)
+        # 3. Torus positional phase embedding with autoregressive position_offset
+        seq_idx = jnp.arange(seq_len, dtype=jnp.float32) + jnp.astype(position_offset, jnp.float32)
         q_h = self.torus_rope(stream=q_h, seq_idx=seq_idx, mesh=mesh)
         k_h = self.torus_rope(stream=k_h, seq_idx=seq_idx, mesh=mesh)
 
@@ -172,6 +186,7 @@ class MultiHeadWaveAttention:
             history_vessel=history_vessel,
             mesh=mesh,
         )
+
 
     def _execute_wave_integration(
         self,
