@@ -18,8 +18,7 @@ class MultiHeadWaveAttention:
     Multi-Head Wave-Attention Block with O(1) incremental KV-vessel accumulation,
     FP32 torus rotary phase confinement, and branchless weight hijacking support.
     """
-
-       def __init__(
+    def __init__(
         self,
         embed_dim: int = 4096,
         num_heads: int = 32,
@@ -78,7 +77,6 @@ class MultiHeadWaveAttention:
         self.vorticity_omega_mesh = jax.lax.stop_gradient(
             jnp.stack([decoder.vorticity_omega for decoder in self.decoders], axis=0)
         )
-
 
     # ========================================================================
     # XLA DISTRIBUTED SPMD DE-SERIALIZATION INTERLOCK (JAX PyTree Node Class)
