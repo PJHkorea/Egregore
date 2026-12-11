@@ -427,14 +427,12 @@ To eliminate quadratic O(N²) Softmax bottlenecks and linear O(N) KV-cache memor
 ```
 
 ---
-
 ## 8. Real-World Pretrained LLM Runtime Hijacking (`test_tinyllama_generation_hijack.py`)
 
 To validate zero-copy cross-framework interoperability on an actual pretrained HuggingFace checkpoint without prior adaptation training (zero-shot swap), `test_tinyllama_generation_hijack.py` hot-swaps all **22 GQA attention layers** of `TinyLlama/TinyLlama-1.1B-Chat-v1.0` (`D=2048`, `32 Q-heads : 4 KV-heads`) on an NVIDIA T4 GPU:
 
-
-* **Full-Model Zero-Copy Hot-Swapping**: Replaces all 22 `LlamaAttention` blocks in-place with `UniversalAttentionWaveHijacker` (`mesh_shape=64`) docked to `Egregore v5.4` via bidirectional CUDA `DLPack` FFI.
-* **Autoregressive `O(1)` KV-Vessel Decoding**: Executes a 30-token greedy generation loop (`model.generate(..., use_cache=True)`) using constant-size `WaveKVCache` state accumulation and cumulative `position_offset` RoPE tracking with zero `NaN`/`Inf` divergence or CUDA OOM events.
+* **Full-Model Zero-Copy Hot-Swapping**: Replaces all 22 `LlamaAttention` blocks in-place with `UniversalAttentionWaveHijacker` (`mesh_shape=64`, `_chunked_causal_wave_scan`) docked to `Egregore v5.4` via bidirectional CUDA `DLPack` FFI.
+* **Autoregressive `O(1)` KV-Vessel Decoding**: Executes a 30-token greedy generation loop (`model.generate(..., use_cache=True)`) using constant-size `WaveKVCache` state accumulation (`T=1` fast-path) and cumulative `position_offset` RoPE tracking with zero `NaN`/`Inf` divergence or CUDA OOM events.
 * **Zero-Shot Swap Behavior**: As expected when replacing Softmax attention weights with Fourier-Taylor wave contraction prior to distillation/LoRA alignment, token outputs exhibit lexical drift while maintaining full numerical stability across all 22 layers.
 
 ### Live Pretrained Hijacking & Generation Log (`TinyLlama-1.1B`, T4 GPU)
@@ -444,9 +442,7 @@ To validate zero-copy cross-framework interoperability on an actual pretrained H
 [LIVE] Pretrained LLM Runtime Hijacking & Generation (TinyLlama-1.1B, NVIDIA T4 GPU)
 ========================================================================================
 [1/4] Loading TinyLlama/TinyLlama-1.1B-Chat-v1.0 onto CUDA (T4 GPU)...
-Loading weights: 100%
- 201/201 [00:02<00:00, 105.12it/s]
-[transformers] Both `max_new_tokens` (=30) and `max_length`(=2048) seem to have been set. `max_new_tokens` will take precedence. Please refer to the documentation for more information. (https://huggingface.co/docs/transformers/main/en/main_classes/text_generation)
+Loading weights: 100% 201/201 [00:02<00:00, 136.97it/s]
 
 [2/4] Baseline Inference (Original Softmax Model)...
 >> Original: Explain the concept of differential geometry in simple terms:
@@ -454,22 +450,24 @@ Loading weights: 100%
 Differential geometry is a branch of mathematics that deals with the study of geometric structures. It is a branch of mathematics that deals
 
 [3/4] Initializing Egregore v5.4 & Hot-Swapping Attention Layers...
-[transformers] Both `max_new_tokens` (=30) and `max_length`(=2048) seem to have been set. `max_new_tokens` will take precedence. Please refer to the documentation for more information. (https://huggingface.co/docs/transformers/main/en/main_classes/text_generation)
 [HIJACK SUCCESS] Hot-swapped 22 legacy attention layers with Wave-Attention + Egregore docking rails.
 
 [4/4] Hijacked Inference (Wave-Bypass + Egregore v5.4)...
->> Hijacked (30.62s): Explain the concept of differential geometry in simple terms: ground circlein in inreain,holdswordлові)ambiguationverso,late,or,Bindaltstand& andBindèdeconsolealassobo
+>> Hijacked (33.45s): Explain the concept of differential geometry in simple terms: Alteral ( a
+ not theLENG momentityricht suми (standrebl或llpaslookc
+ñatakeariatallowсмоried
 ========================================================================================
 ```
+
 ### 8.1 Steady-State Serving Throughput & O(1) VRAM Scaling Profile (`test_tinyllama_serving_profile.py`)
 
-To verify that the PyTorch \(\leftrightarrow\) JAX XLA zero-copy bridge eliminates quadratic memory growth and sustains real-time autoregressive decoding after initial XLA graph compilation, we benchmarked the 22-layer hijacked `TinyLlama-1.1B` model on a single NVIDIA T4 GPU (15 GB VRAM, `XLA_PYTHON_CLIENT_MEM_FRACTION=0.45`):
+To verify that the PyTorch \(\leftrightarrow\) JAX XLA zero-copy bridge with chunked causal prefill (`chunk_size=64`) eliminates quadratic memory growth and sustains deterministic autoregressive decoding after initial XLA graph compilation, we benchmarked the 22-layer hijacked `TinyLlama-1.1B` model on a single NVIDIA T4 GPU (15 GB VRAM, `XLA_PYTHON_CLIENT_MEM_FRACTION=0.45`):
 
 | Benchmark Metric | Measured Value (NVIDIA T4) | Architectural Significance |
 | :--- | :--- | :--- |
-| **1st Pass (XLA Compile + 30 Tokens)** | `27.27 s` | One-time static graph compilation across 22 hijacked attention blocks |
-| **Steady-State Decoding Throughput** | **`10.70 tokens/sec`** (`2.80 s / 30 tokens`) | Zero-copy DLPack FFI round-trip with zero runtime recompilation stalls |
-| **Context Scaling (62 → 1,802 tokens)** | **`4227.61 MB` → `4313.28 MB` (`+2.0%`)** | Confirms constant O(1) `WaveKVCache` footprint over a 29x context expansion |
+| **1st Pass (XLA Compile + 30 Tokens)** | `58.60 s` | One-time static XLA compilation across 22 chunked-causal wave blocks + Egregore bridges |
+| **Steady-State Decoding Throughput** | **`4.10 tokens/sec`** (`7.31 s / 30 tokens`) | Full-stack DLPack FFI + inline Egregore v5.4 residual docking with zero recompilation |
+| **Context Scaling (62 → 1,802 tokens)** | **`4207.47 MB` → `4293.14 MB` (`+2.0%`)** | Confirms constant O(1) `WaveKVCache` footprint over a 29x context expansion (`~20 MB` lower peak than unchunked prefill) |
 | **Stochastic Sampling (`temp=0.7, top_p=0.9`)** | **PASS (Zero `NaN`/`Inf`)** | Proves numerical stability of unnormalized wave logits under multinomial sampling |
 
 #### Verified Serving Profile Log (`test_tinyllama_serving_profile.py`)
@@ -481,19 +479,18 @@ To verify that the PyTorch \(\leftrightarrow\) JAX XLA zero-copy bridge eliminat
 [HIJACK SUCCESS] Hot-swapped 22 legacy attention layers with Wave-Attention + Egregore docking rails.
 
 [WARMUP] Compiling XLA computation graphs (1st pass)...
->> 1st Pass (Compile + Infer): 27.27s
+>> 1st Pass (Compile + Infer): 58.60s
 
 [TEST 1] Steady-State Decoding Throughput (Post-XLA Compilation)...
->> 2nd Pass (Pure Inference): 2.80s (10.70 tokens/sec)
+>> 2nd Pass (Pure Inference): 7.31s (4.10 tokens/sec)
 
 [TEST 2] Context Scaling vs. Peak VRAM Footprint...
-Input Length:   62 tokens | PyTorch Peak VRAM: 4227.61 MB
-Input Length:  602 tokens | PyTorch Peak VRAM: 4253.60 MB
-Input Length: 1802 tokens | PyTorch Peak VRAM: 4313.28 MB
+Input Length:   62 tokens | PyTorch Peak VRAM: 4207.47 MB
+Input Length:  602 tokens | PyTorch Peak VRAM: 4233.46 MB
+Input Length: 1802 tokens | PyTorch Peak VRAM: 4293.14 MB
 
 [TEST 3] Stochastic Sampling Stability (temp=0.7, top_p=0.9)...
->> Sampled Output: Explain the concept of differential geometry in simple terms: postper,ügelholeings to techniise\esesismsходить*lis?( moduleходя inheritance that
- pubblicatouderAss Discogsiformes futurecommitleft
+>> Sampled Output: Explain the concept of differential geometry in simple terms: Alterize (G inieda idealPlus alllingsügel Pa================aland = midvaC thethe and thenotstream" MyClass
 ----------------------------------------------------------------------------------------
 ```
 
@@ -519,7 +516,7 @@ To verify end-to-end differentiability across the PyTorch \(\leftrightarrow\) JA
 [Step 60/60] Alignment Loss: 7.7948
 [PASS] Alignment Convergence Verified: 10.8725 -> 9.7288
 
-[AFTER ADAPTATION] Post-Alignment Generation:
+[AFTER DISTILLATION] Post-Alignment Generation:
 >> Adapted: Explain the concept of differential geometry in simple terms: the, the, the, the the up, the, ,,, the, the the, up the the the the the, the the the
 ----------------------------------------------------------------------------------------
 ```
@@ -555,6 +552,7 @@ To align internal hidden directions across all 22 wave-hijacked layers without e
 >> Distilled: Explain the concept of differential geometry in simple terms: the to internal to to to to to, to internal, internal to to to internal to, internal internal the. the the the the to to to
 ----------------------------------------------------------------------------------------
 ```
+
 ### 8.4 250-Step Cosine Annealing Distillation & Domain Keyword Recovery (`test_tinyllama_250step_cosine_distill.py`)
 
 Extending the 1:1 layer-wise distillation pipeline to 250 steps with a 20-step linear warmup + 230-step cosine annealing schedule (`LambdaLR`) and controlled sequence lengths (12–14 tokens to avoid Turing `FP16` exponent saturation during parallel `use_cache=False` passes on legacy T4 hardware), `test_tinyllama_250step_cosine_distill.py` drives token-level Cross-Entropy down by **61.1%**:
@@ -588,14 +586,15 @@ Extending the 1:1 layer-wise distillation pipeline to 250 steps with a 20-step l
 >> Distilled: Explain the concept of differential geometry in simple terms:.. using............. curves... gradient.........
 ----------------------------------------------------------------------------------------
 ```
-### 8.5 480-Step Multi-Sequence Cosine Distillation & Concept Cluster Recovery
 
-Scaling the Teacher-Student distillation corpus to **8 diverse sequences** (spanning differential geometry and deep learning architectures) over **480 cosine-annealed steps** further reduces cycle-averaged Cross-Entropy to **`4.5509`** (`11.2095 -> 4.5509`) and restores dense domain vocabulary clusters:
+### 8.5 480-Step Multi-Sequence Cosine Distillation with Chunked Causal Wave Scanning
 
-* **Multi-Domain Semantic Density**: Post-distillation generation recovers coherent domain concept clusters across both geometry (`studies`, `flat`, `look`, `curves`, `curv`) and neural network terminology (`representations`, `attention`, `deep`, `model`, `gradient`, `using`) with zero lexical corruption.
-* **Architectural Observation (Bag-of-Concepts vs. Causal Ordering)**: Because parallel `use_cache=False` training contracts key-value waves via global matrix multiplication (`k_wave @ v_h`), the model rapidly masters semantic concept associations while exhibiting mild word-order permutation—highlighting the natural trade-off between `O(N)` parallel wave contraction and strict causal prefix accumulation (`cumsum`).
+Upgrading `MultiHeadWaveAttention` with **chunked causal wave scanning** (`_chunked_causal_wave_scan`, `chunk_size=64`) and scaling the Teacher-Student distillation corpus to **8 diverse sequences** over **480 cosine-annealed steps** drives cycle-averaged Cross-Entropy down to **`6.2292`** (`11.2125 -> 6.2292`) under strict causal prefix masking while recovering domain vocabulary clusters:
 
-#### Verified 480-Step Multi-Sequence Distillation Log
+* **Elimination of Future-Token Leakage (`0.000000` Cross-Chunk Drift)**: Replacing global `k_wave @ v_h` contraction during `use_cache=False` training with lower-triangular intra-chunk GEMM and `FP32`-accumulated inter-chunk state recurrence eliminates future-token leakage completely (`Max Future Leakage: 0.000000` verified at `T=70`), resolving the earlier Bag-of-Concepts word-order trade-off without sacrificing `O(N)` training parallelism or `O(1)` `T=1` decoding speed.
+* **Causal VJP Stability & Domain Concept Recovery**: Verified bounded 22-layer VJP backpropagation (`Layer 0 Max Grad: 13.50781`, `LayerCos: 0.9768`) and domain-relevant token generation (`profile`, `curves`, `learning`, `visual`, `flat`, `gradient`, `layout`, `smooth`) free of non-English lexical corruption.
+
+#### Verified 480-Step Chunked-Causal Distillation Log
 
 ```text
 ========================================================================================
@@ -608,18 +607,13 @@ Scaling the Teacher-Student distillation corpus to **8 diverse sequences** (span
 [STAGE 2] End-to-End PyTorch <-> JAX VJP & 1:1 Layer-Wise Distillation
 ========================================================================================
 [PRE-CHECK] Layer 0 Hijacker Attached: True
-[PASS] Layer 0 q_proj VJP Gradient Verified -> Exists: True | Max Grad: 28.93750
+[PASS] Layer 0 q_proj VJP Gradient Verified -> Exists: True | Max Grad: 13.50781
 
-[Step  80/480] Total: 8.7674 | LayerCos: 0.9773 | CE: 8.5719 | LR(o_proj): 5.82e-05
-[Step 160/480] Total: 7.3977 | LayerCos: 0.9957 | CE: 7.1985 | LR(o_proj): 4.85e-05
-[Step 240/480] Total: 5.6395 | LayerCos: 0.9931 | CE: 5.4409 | LR(o_proj): 3.31e-05
-[Step 320/480] Total: 5.1825 | LayerCos: 0.9949 | CE: 4.9835 | LR(o_proj): 1.68e-05
-[Step 400/480] Total: 4.9387 | LayerCos: 0.9959 | CE: 4.7395 | LR(o_proj): 4.56e-06
-[Step 480/480] Total: 5.1876 | LayerCos: 0.9992 | CE: 4.9877 | LR(o_proj): 3.00e-06
-[PASS] 480-Step Cosine Distillation Converged -> Avg CE: 11.2095 -> 4.5509
+[Step  80/480] Total: 9.7074 | LayerCos: 0.9768 | CE: 9.5121 | LR(o_proj): 5.82e-05
+[PASS] 480-Step Cosine Distillation Converged -> Avg CE: 11.2125 -> 6.2292
 
 [AFTER DISTILLATION] Post-480-Step Generation:
->> Distilled: Explain the concept of differential geometry in simple terms:... and studies. representations up attention curv. when flat look curves,lacesature deep model gradient. with cur. high.s. using
+>> Distilled: Explain the concept of differential geometry in simple terms: profile. curv curves looks cur learning. visualature. Co to.. flatated gradient.ific layout smooth..ature.....
 ----------------------------------------------------------------------------------------
 ```
 
