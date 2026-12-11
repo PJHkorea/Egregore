@@ -591,12 +591,12 @@ Extending the 1:1 layer-wise distillation pipeline to 250 steps with a 20-step l
 
 ### 8.5 480-Step Multi-Sequence Cosine Distillation with Chunked Causal Wave Scanning
 
-Upgrading `MultiHeadWaveAttention` with **chunked causal wave scanning** (`_chunked_causal_wave_scan`, `chunk_size=64`) and scaling the Teacher-Student distillation corpus to **8 diverse sequences** over **480 cosine-annealed steps** drives cycle-averaged Cross-Entropy down to **`6.2292`** (`11.2125 -> 6.2292`) under strict causal prefix masking while recovering domain vocabulary clusters:
+Upgrading `MultiHeadWaveAttention` with **chunked causal wave scanning** (`_chunked_causal_wave_scan`, `chunk_size=64`) and scaling the Teacher-Student distillation corpus to **8 diverse sequences** over **480 cosine-annealed steps** drives cycle-averaged Cross-Entropy down by **57.5%** (`10.9703 -> 4.6615`) under strict causal prefix masking while restoring dense domain vocabulary clusters:
 
 * **Elimination of Future-Token Leakage (`0.000000` Cross-Chunk Drift)**: Replacing global `k_wave @ v_h` contraction during `use_cache=False` training with lower-triangular intra-chunk GEMM and `FP32`-accumulated inter-chunk state recurrence eliminates future-token leakage completely (`Max Future Leakage: 0.000000` verified at `T=70`), resolving the earlier Bag-of-Concepts word-order trade-off without sacrificing `O(N)` training parallelism or `O(1)` `T=1` decoding speed.
-* **Causal VJP Stability & Domain Concept Recovery**: Verified bounded 22-layer VJP backpropagation (`Layer 0 Max Grad: 13.50781`, `LayerCos: 0.9768`) and domain-relevant token generation (`profile`, `curves`, `learning`, `visual`, `flat`, `gradient`, `layout`, `smooth`) free of non-English lexical corruption.
+* **Causal VJP Stability & Domain Concept Recovery**: Verified bounded 22-layer VJP backpropagation (`Layer 0 Max Grad: 13.50000`, monotonic `CE: 8.7464 -> 4.7756`) and dense domain-relevant token generation (`curvature`, `studies`, `close`, `change`, `smooth`, `memory`, `quadratic`, `gradient`, `dimensional`, `deep`) free of non-English lexical corruption.
 
-#### Verified 480-Step Chunked-Causal Distillation Log (`test_tinyllama_480step_cosine_distill.py`)
+#### Verified 480-Step Chunked-Causal Distillation Log
 
 ```text
 ========================================================================================
@@ -609,15 +609,20 @@ Upgrading `MultiHeadWaveAttention` with **chunked causal wave scanning** (`_chun
 [STAGE 2] End-to-End PyTorch <-> JAX VJP & 1:1 Layer-Wise Distillation
 ========================================================================================
 [PRE-CHECK] Layer 0 Hijacker Attached: True
-[PASS] Layer 0 q_proj VJP Gradient Verified -> Exists: True | Max Grad: 13.50781
+[PASS] Layer 0 q_proj VJP Gradient Verified -> Exists: True | Max Grad: 13.50000
 
-[Step  80/480] Total: 9.7074 | LayerCos: 0.9768 | CE: 9.5121 | LR(o_proj): 5.82e-05
-[PASS] 480-Step Cosine Distillation Converged -> Avg CE: 11.2125 -> 6.2292
+[Step  80/480] Total: 8.9410 | LayerCos: 0.9733 | CE: 8.7464 | LR(o_proj): 5.82e-05
+[Step 240/480] Total: 5.8221 | LayerCos: 0.9678 | CE: 5.6285 | LR(o_proj): 3.31e-05
+[Step 320/480] Total: 5.3497 | LayerCos: 0.9650 | CE: 5.1567 | LR(o_proj): 1.68e-05
+[Step 400/480] Total: 5.0200 | LayerCos: 0.9714 | CE: 4.8258 | LR(o_proj): 4.56e-06
+[Step 480/480] Total: 4.9698 | LayerCos: 0.9708 | CE: 4.7756 | LR(o_proj): 3.00e-06
+[PASS] 480-Step Cosine Distillation Converged -> Avg CE: 10.9703 -> 4.6615
 
 [AFTER DISTILLATION] Post-480-Step Generation:
->> Distilled: Explain the concept of differential geometry in simple terms: profile. curv curves looks cur learning. visualature. Co to.. flatated gradient.ific layout smooth..ature.....
+>> Distilled: Explain the concept of differential geometry in simple terms:.. curvature and upooth.... studies close change, smooth memory.. with. quadratic gradientdimensional deep.....
 ----------------------------------------------------------------------------------------
 ```
+
 
 ---
 
