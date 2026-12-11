@@ -1,12 +1,12 @@
 """
 ====================================================================
-[Architecture Integration Blueprint: Gemma + v5.1 + Replay Gate]
+[Architecture Integration Blueprint: Gemma + v5.4 + Replay Gate]
 Decoupled meta-controller invoked externally by the upper inference/training
 orchestration loop to determine sleep-time replay buffer retention without
-contaminating the core v5.1 XLA computational graph.
+contaminating the core v5.4 XLA computational graph.
 
 [Usage Example]
-    from CR_egregore_jax_test_v5_1_ventilation import apply_gemma_residual_bridge
+    from CR_egregore_jax_test_v5_4_ventilation import apply_gemma_residual_bridge
     from experience_replay_gate import evaluate_experience_value
 
     def run_gemma_step(gemma_hidden, params, anchors, config, replay_buffer):
