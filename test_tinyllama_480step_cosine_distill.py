@@ -185,7 +185,7 @@ def run_tinyllama_480step_cosine_distill():
         eps=1e-5,
     )
 
-    # 20-step Linear Warmup + 230-step Cosine Annealing Scheduler (Total 250 steps)
+    # 30-step Linear Warmup + 450-step Cosine Annealing Scheduler (Total 480 steps)
     total_steps = 480
     warmup_steps = 30
 
@@ -199,7 +199,7 @@ def run_tinyllama_480step_cosine_distill():
     model.train()
 
 
-    # 2. 250-step cosine distillation loop
+    # 2. 480-step cosine distillation loop
     ce_history = []
     for step in range(total_steps):
         input_ids, teacher_targets = teacher_cache[step % len(teacher_cache)]
