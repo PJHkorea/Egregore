@@ -157,16 +157,14 @@ class UniversalAttentionWaveHijacker(nn.Module):
         mask_jax = None
         if attention_mask is not None:
             clean_bool_mask = attention_mask >= 0.0
+            if clean_bool_mask.ndim == 4:
+                # Extract last query row and align trailing key axis to current_seq_len -> [B, 1, current_seq_len, 1]
+                clean_bool_mask = clean_bool_mask[:, :, -1:, -current_seq_len:].transpose(1, 3)
+            elif clean_bool_mask.ndim == 2:
+                # [B, K_total_len] -> [B, 1, current_seq_len, 1]
+                clean_bool_mask = clean_bool_mask[:, -current_seq_len:].unsqueeze(1).unsqueeze(-1)
             mask_jax = self._torch_to_jax_zero_copy(clean_bool_mask)
 
-            if self.global_hardware_mesh is not None:
-                mask_spec = (
-                    P("data", None, None, None)
-                    if attention_mask.ndim == 4
-                    else P("data", None, None)
-                )
-                mask_sharding = NamedSharding(self.global_hardware_mesh, mask_spec)
-                mask_jax = jax.lax.with_sharding_constraint(mask_jax, mask_sharding)
 
         # 1. Execute O(N) Wave-Attention in JAX XLA with autoregressive position_offset
         wave_output_jax, updated_vessel_jax = self.wave_engine(
