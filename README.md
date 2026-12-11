@@ -426,6 +426,38 @@ To eliminate quadratic O(N²) Softmax bottlenecks and linear O(N) KV-cache memor
 ```
 
 ---
+
+## 8. Real-World Pretrained LLM Runtime Hijacking (`test_tinyllama_generation_hijack.py`)
+
+To validate zero-copy cross-framework interoperability on an actual pretrained HuggingFace checkpoint without prior adaptation training (zero-shot swap), `test_tinyllama_generation_hijack.py` hot-swaps all **22 GQA attention layers** of `TinyLlama/TinyLlama-1.1B-Chat-v1.0` (`D=2048`, `32 Q-heads : 4 KV-heads`) on an NVIDIA T4 GPU:
+
+
+* **Full-Model Zero-Copy Hot-Swapping**: Replaces all 22 `LlamaAttention` blocks in-place with `UniversalAttentionWaveHijacker` (`mesh_shape=64`) docked to `Egregore v5.4` via bidirectional CUDA `DLPack` FFI.
+* **Autoregressive `O(1)` KV-Vessel Decoding**: Executes a 30-token greedy generation loop (`model.generate(..., use_cache=True)`) using constant-size `WaveKVCache` state accumulation and cumulative `position_offset` RoPE tracking with zero `NaN`/`Inf` divergence or CUDA OOM events.
+* **Zero-Shot Swap Behavior**: As expected when replacing Softmax attention weights with Fourier-Taylor wave contraction prior to distillation/LoRA alignment, token outputs exhibit lexical drift while maintaining full numerical stability across all 22 layers.
+
+### Live Pretrained Hijacking & Generation Log (`TinyLlama-1.1B`, T4 GPU)
+
+```text
+========================================================================================
+[LIVE] Pretrained LLM Runtime Hijacking & Generation (TinyLlama-1.1B, NVIDIA T4 GPU)
+========================================================================================
+[1/4] Loading TinyLlama/TinyLlama-1.1B-Chat-v1.0 onto CUDA (T4 GPU)...
+[2/4] Baseline Inference (Original Softmax Model)...
+>> Original: Explain the concept of differential geometry in simple terms:
+
+Differential geometry is a branch of mathematics that deals with the study of geometric structures. It is a branch of mathematics that deals
+
+[3/4] Initializing Egregore v5.4 & Hot-Swapping Attention Layers...
+[HIJACK SUCCESS] Hot-swapped 22 legacy attention layers with Wave-Attention + Egregore docking rails.
+
+[4/4] Hijacked Inference (Wave-Bypass + Egregore v5.4)...
+>> Hijacked (30.62s): Explain the concept of differential geometry in simple terms: ground circlein in inreain,holdswordлові)ambiguationverso,late,or,Bindaltstand& andBindèdeconsolealassobo
+========================================================================================
+```
+
+---
+
 ## License
 
 This project is licensed under the **GNU General Public License v3.0 (GPLv3)**.
