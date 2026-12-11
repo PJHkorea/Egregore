@@ -159,7 +159,7 @@ class UniversalAttentionWaveHijacker(nn.Module):
             clean_bool_mask = attention_mask >= 0.0
             if clean_bool_mask.ndim == 4:
                 # Extract last query row and align trailing key axis to current_seq_len -> [B, 1, current_seq_len, 1]
-                clean_bool_mask = clean_bool_mask[:, :, -1:, -current_seq_len:].transpose(1, 3)
+                clean_bool_mask = clean_bool_mask[:, :, -1:, -current_seq_len:].transpose(2, 3)
             elif clean_bool_mask.ndim == 2:
                 # [B, K_total_len] -> [B, 1, current_seq_len, 1]
                 clean_bool_mask = clean_bool_mask[:, -current_seq_len:].unsqueeze(1).unsqueeze(-1)
