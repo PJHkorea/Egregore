@@ -5,6 +5,31 @@ and Egregore v5.4 Residual Docking Support.
 File: wave_bypass/wave_hijacker.py
 """
 
+"""
+========================================================================================
+[ARCHITECTURAL NOTES & FUTURE EXTENSIBILITY ROADMAP]
+========================================================================================
+1. Current Design Trade-Off (Zero-Copy DLPack FFI Bridge):
+   This module acts as a hot-swap adapter enabling existing PyTorch/HuggingFace models
+   (LLaMA, Gemma-2, etc.) and PEFT/LoRA pipelines to utilize the pure JAX/XLA wave-attention
+   and Egregore v5.4 engines without rewriting model backbones. While DLPack transfers
+   tensors with zero memory copy, per-layer Python/FFI dispatch introduces host-device
+   synchronization overhead during autoregressive decoding.
+
+2. Elimination of FFI Overhead for Production / Cluster Scaling:
+   - Pure JAX/Flax Native Port: Researchers deploying on TPU pods or multi-GPU XLA
+     clusters can bypass this PyTorch wrapper entirely and invoke `MultiHeadWaveAttention`
+     and `apply_gemma_residual_bridge` directly inside native Flax NNX / MaxText layers
+     wrapped in `jax.lax.scan` for zero-FFI end-to-end compilation.
+   - Selective Global-Layer Hijacking (Gemma-2/3 Hybrid): For alternating local/global
+     attention models, patching only global attention layers cuts FFI round-trips by 50%
+     while preserving O(1) KV-vessel memory scaling on long contexts.
+   - Custom Triton Kernels: For PyTorch-only serving stacks, the hardened math kernels in
+     `wave_bypass/` can be ported directly to OpenAI Triton for `torch.compile` fusion.
+========================================================================================
+"""
+
+
 import torch
 import torch.nn as nn
 import jax
