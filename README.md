@@ -218,7 +218,7 @@ Config | Shape: (2, 128, 2048) | Precision: bfloat16 | Mode: is_training=True
 
 ---
 
-## 5. Sleep-Time Orchestration Extension (`experience_replay_gate.py` & `sleep_replay_buffer.py`)
+## 5-1. Sleep-Time Orchestration Extension (`experience_replay_gate.py` & `sleep_replay_buffer.py`)
 
 A decoupled two-stage meta-controller and asynchronous persistence pipeline operating outside the core `v5.4` XLA kernel:
 - **`experience_replay_gate.py`**: Evaluates FP32 token-level epistemic boundary proximity and directional lock-in during inference (`is_training=False`), utilizing 90th-percentile aggregation to capture high-value trajectories without sequence dilution.
@@ -274,6 +274,40 @@ SleepReplayBufferManager.yield_sleep_batches(batch_size)
 ```
 
 
+---
+
+## 5-2. End-to-End Daytime-to-Sleep Consolidation (`sleep_consolidation_orchestrator.py`)
+
+`sleep_consolidation_orchestrator.py` unifies daytime inference gating (`experience_replay_gate.py`), lossless `bfloat16 ↔ uint16` asynchronous disk serialization (`sleep_replay_buffer.py`), and offline static-shape XLA orthogonal ventilation training (`CR_egregore_jax_test_v5_4_ventilation.py`) into a single closed-loop continual learning controller:
+
+```python
+import CR_egregore_jax_test_v5_4_ventilation as core
+from sleep_replay_buffer import SleepReplayBufferManager
+from sleep_consolidation_orchestrator import SleepConsolidationOrchestrator
+
+orchestrator = SleepConsolidationOrchestrator(
+    params=params,
+    anchors=anchors,
+    cfg=cfg,
+    buffer_mgr=SleepReplayBufferManager(target_seq_len=1024, spatial_dim=2048),
+    tx=core.configure_enterprise_silicon_mux_optimizer(),
+)
+
+# 1. Daytime Inference: Zero-overhead adaptation + non-blocking surprise capture
+adapted_hidden, saved, surprise_score = orchestrator.daytime_step(hidden_stream)
+
+# 2. Sleep Phase: Priority-ordered static-shape XLA orthogonal phase ventilation
+sleep_losses = orchestrator.sleep_cycle(batch_size=4, rng_key=rng_key)
+```
+
+### Verified E2E Closed-Loop Consolidation Log (`sleep_consolidation_orchestrator.py`)
+
+```text
+====================================================================================
+[E2E TEST] Daytime Replay Gate -> Sleep-Time Orthogonal Consolidation
+====================================================================================
+[PASS] Daytime Saved: 4/6 | Sleep Batches: 2 | Losses: [0.0356, 0.0356]
+```
 ---
 
 ### CR_egregore_jax_test_v5_4_ventilation.py
