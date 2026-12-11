@@ -43,16 +43,49 @@ class UniversalAttentionWaveHijacker(nn.Module):
         self.v_proj = legacy_attention_block.v_proj
         self.o_proj = legacy_attention_block.o_proj
 
-        self.hidden_size = legacy_attention_block.hidden_size
-        self.num_heads = legacy_attention_block.num_heads
-        self.num_kv_heads = getattr(legacy_attention_block, "num_key_value_heads", self.num_heads)
-        self.head_dim = legacy_attention_block.head_dim
+        # Support both legacy HF attributes and transformers v4.48+/v5.x `.config` layout
+        hf_cfg = getattr(legacy_attention_block, "config", None)
+        self.head_dim = getattr(
+            legacy_attention_block,
+            "head_dim",
+            getattr(hf_cfg, "head_dim", None),
+        )
+        self.hidden_size = getattr(
+            legacy_attention_block,
+            "hidden_size",
+            getattr(hf_cfg, "hidden_size", self.q_proj.in_features),
+        )
+        self.num_heads = getattr(
+            legacy_attention_block,
+            "num_heads",
+            getattr(
+                hf_cfg,
+                "num_attention_heads",
+                self.q_proj.out_features // self.head_dim if self.head_dim else 32,
+            ),
+        )
+        if self.head_dim is None:
+            self.head_dim = self.hidden_size // self.num_heads
+
+        self.num_kv_heads = getattr(
+            legacy_attention_block,
+            "num_key_value_heads",
+            getattr(
+                hf_cfg,
+                "num_key_value_heads",
+                self.k_proj.out_features // self.head_dim,
+            ),
+        )
 
         legacy_class_name = legacy_attention_block.__class__.__name__
         self.use_gemma_offset = "Gemma" in legacy_class_name
 
         # Extract native RoPE theta/base from HF Gemma/LLaMA block (10000.0 or 500000.0)
-        rope_base = getattr(legacy_attention_block, "rope_theta", None)
+        rope_base = getattr(
+            legacy_attention_block,
+            "rope_theta",
+            getattr(hf_cfg, "rope_theta", None),
+        )
         if rope_base is None and hasattr(legacy_attention_block, "rotary_emb"):
             rope_base = getattr(legacy_attention_block.rotary_emb, "base", 10000.0)
         if rope_base is None:
@@ -94,6 +127,7 @@ class UniversalAttentionWaveHijacker(nn.Module):
             self.gamma_jax = self._torch_to_jax_zero_copy(
                 legacy_attention_block.input_layernorm.weight
             )
+
 
     def _torch_to_jax_zero_copy(self, torch_tensor: torch.Tensor) -> jax.Array:
         """Zero-copy DLPack transfer on CUDA, with safe CPU fallback."""
