@@ -122,13 +122,16 @@ def run_tinyllama_layerwise_distillation():
     print(f"[PASS] Layer 0 q_proj VJP Gradient Verified -> Exists: True | Max Grad: {q_grad.abs().max().item():.5f}\n")
     model.zero_grad(set_to_none=True)
 
+
+
     # 1. Freeze backbone and promote target projection/norm modules to FP32
     orig_dtype = next(model.parameters()).dtype
     for param in model.parameters():
         param.requires_grad = False
 
     target_modules = ("q_proj", "v_proj", "o_proj")
-    trainable_params = []
+    o_proj_params = []
+    base_params = []
     grad_hooks = []
 
     def _clean_grad_hook(grad):
@@ -141,7 +144,10 @@ def run_tinyllama_layerwise_distillation():
             module.float()
             for param in module.parameters():
                 param.requires_grad = True
-                trainable_params.append(param)
+                if name.endswith("o_proj"):
+                    o_proj_params.append(param)
+                else:
+                    base_params.append(param)
                 grad_hooks.append(param.register_hook(_clean_grad_hook))
 
     def _to_fp32_in(module, args):
@@ -167,7 +173,13 @@ def run_tinyllama_layerwise_distillation():
     for layer in model.model.layers:
         distill_hooks.append(layer.self_attn.register_forward_hook(_capture_student))
 
-    optimizer = torch.optim.AdamW(trainable_params, lr=2e-5, eps=1e-5)
+    optimizer = torch.optim.AdamW(
+        [
+            {"params": o_proj_params, "lr": 6e-5},
+            {"params": base_params, "lr": 2e-5},
+        ],
+        eps=1e-5,
+    )
     model.train()
 
     # 2. 60-step 1:1 layer-wise distillation & readout alignment loop
@@ -194,7 +206,7 @@ def run_tinyllama_layerwise_distillation():
         shift_labels = input_ids[:, 1:].contiguous()
         ce_loss = loss_fct(shift_logits.view(-1, shift_logits.size(-1)), shift_labels.view(-1))
 
-        total_loss = ce_loss + 0.05 * layer_cos_loss
+        total_loss = ce_loss + 0.20 * layer_cos_loss
         total_loss.backward()
         optimizer.step()
         loss_history.append(total_loss.item())
