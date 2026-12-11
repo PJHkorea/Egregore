@@ -594,7 +594,7 @@ Upgrading `MultiHeadWaveAttention` with **chunked causal wave scanning** (`_chun
 * **Elimination of Future-Token Leakage (`0.000000` Cross-Chunk Drift)**: Replacing global `k_wave @ v_h` contraction during `use_cache=False` training with lower-triangular intra-chunk GEMM and `FP32`-accumulated inter-chunk state recurrence eliminates future-token leakage completely (`Max Future Leakage: 0.000000` verified at `T=70`), resolving the earlier Bag-of-Concepts word-order trade-off without sacrificing `O(N)` training parallelism or `O(1)` `T=1` decoding speed.
 * **Causal VJP Stability & Domain Concept Recovery**: Verified bounded 22-layer VJP backpropagation (`Layer 0 Max Grad: 13.50781`, `LayerCos: 0.9768`) and domain-relevant token generation (`profile`, `curves`, `learning`, `visual`, `flat`, `gradient`, `layout`, `smooth`) free of non-English lexical corruption.
 
-#### Verified 480-Step Chunked-Causal Distillation Log
+#### Verified 480-Step Chunked-Causal Distillation Log (`test_tinyllama_480step_cosine_distill.py`)
 
 ```text
 ========================================================================================
