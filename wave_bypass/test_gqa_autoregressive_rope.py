@@ -15,6 +15,7 @@ from wave_bypass import (
     patch_llama_model_with_wave_attention,
 )
 
+
 class MockGemma2Attention(nn.Module):
     """Simulates Gemma-2 / LLaMA-3 GQA attention block (16 Q-heads, 4 KV-heads)."""
 
@@ -120,8 +121,20 @@ def run_gqa_and_offset_tests():
         f"[PASS] 2. Hijacker GQA & seen_tokens Tracking | "
         f"Tokens: 12 -> {cache_2.seen_tokens} | Vessel: {tuple(cache_2.vessel_tensor.shape)}"
     )
+
+    # 3. Chunked Causal Ordering & Cross-Chunk Future Leakage Check (T=70 > chunk_size=64)
+    q_c, k_c, v_c = [
+        jax.random.normal(key, (1, 70, d), dtype=dtype) for d in (embed_dim, kv_dim, kv_dim)
+    ]
+    out_orig, _ = mhwa(q_c, k_c, v_c)
+    out_mod, _ = mhwa(q_c, k_c.at[:, -1, :].set(50.0), v_c.at[:, -1, :].set(50.0))
+    leak_diff = float(jnp.max(jnp.abs(out_orig[:, :-1, :] - out_mod[:, :-1, :])))
+    assert leak_diff == 0.0, f"Future token leaked into past: {leak_diff}"
+    print(f"[PASS] 3. Chunked Causal Ordering (T=70) | Max Future Leakage: {leak_diff:.6f}")
+
     print("-" * 86)
-    print("[SUCCESS] GQA & Autoregressive RoPE Offset Verified Cleanly!")
+    print("[SUCCESS] GQA, Autoregressive RoPE Offset & Causal Scan Verified Cleanly!")
+
 
 if __name__ == "__main__":
     run_gqa_and_offset_tests()
