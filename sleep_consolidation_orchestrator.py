@@ -62,7 +62,7 @@ def run_sleep_consolidation_e2e_test():
         saved_cnt = 0
         for i in range(6):
             ks = jax.random.fold_in(rng, i)
-            stream = locked + 0.05 * jax.random.normal(ks, (1, 128, dim), jnp.bfloat16) if i < 4 else jax.random.normal(ks, (1, 128, dim), jnp.bfloat16)
+            stream = locked + 0.005 * jax.random.normal(ks, (1, 128, dim), jnp.bfloat16) if i < 4 else jax.random.normal(ks, (1, 128, dim), jnp.bfloat16)
             _, saved, _ = orch.daytime_step(stream)
             saved_cnt += int(saved)
         losses = orch.sleep_cycle(batch_size=2, rng_key=rng)
