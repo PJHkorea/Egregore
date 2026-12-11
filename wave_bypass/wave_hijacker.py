@@ -246,12 +246,14 @@ class UniversalAttentionWaveHijacker(nn.Module):
         )
         self._internal_wave_cache = new_kv_cache if use_cache else None
         attn_output = self.o_proj(wave_output_torch)
+        self._internal_wave_cache = new_kv_cache if use_cache else None
 
-        # transformers v5.x expects a 2-tuple (attn_output, attn_weights)
-        import transformers
-        if int(transformers.__version__.split(".")[0]) >= 5:
+        # Return 2-tuple when invoked by HuggingFace transformers v5+ decoder layer,
+        # while preserving 3-tuple return for standalone unit tests & legacy callers.
+        if "position_embeddings" in kwargs or "cache_position" in kwargs:
             return attn_output, None
         return attn_output, None, new_kv_cache
+
 
 
 def patch_llama_model_with_wave_attention(
