@@ -12,12 +12,12 @@ import jax.numpy as jnp
 from typing import Tuple, Any, Optional, Dict, Callable, Union
 from jax.sharding import NamedSharding, PartitionSpec as P
 
-from .multi_head_wave_attention import MultiHeadWaveAttention
-from .spmd_lanes import (
-    establish_global_hardware_sharding_lanes,
-    apply_wave_attention_sharding_rules,
-    auto_bootstrap_hardware_mesh,
-)
+#from .multi_head_wave_attention import MultiHeadWaveAttention
+#from .spmd_lanes import (
+#    establish_global_hardware_sharding_lanes,
+#    apply_wave_attention_sharding_rules,
+#    auto_bootstrap_hardware_mesh,
+#)
 
 class WaveKVCache:
     """O(1) constant-space wave context vessel capsule compatible with HF past_key_value."""
@@ -246,7 +246,7 @@ class UniversalAttentionWaveHijacker(nn.Module):
         )
         self._internal_wave_cache = new_kv_cache if use_cache else None
         attn_output = self.o_proj(wave_output_torch)
-        self._internal_wave_cache = new_kv_cache if use_cache else None
+
 
         # Return 2-tuple when invoked by HuggingFace transformers v5+ decoder layer,
         # while preserving 3-tuple return for standalone unit tests & legacy callers.
