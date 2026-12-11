@@ -12,12 +12,12 @@ import jax.numpy as jnp
 from typing import Tuple, Any, Optional, Dict, Callable, Union
 from jax.sharding import NamedSharding, PartitionSpec as P
 
-from .multi_head_wave_attention import MultiHeadWaveAttention
-from .spmd_lanes import (
-    establish_global_hardware_sharding_lanes,
-    apply_wave_attention_sharding_rules,
-    auto_bootstrap_hardware_mesh,
-)
+#from .multi_head_wave_attention import MultiHeadWaveAttention
+#from .spmd_lanes import (
+#    establish_global_hardware_sharding_lanes,
+#    apply_wave_attention_sharding_rules,
+#    auto_bootstrap_hardware_mesh,
+#)
 
 class WaveKVCache:
     """O(1) constant-space wave context vessel capsule compatible with HF past_key_value."""
@@ -25,6 +25,56 @@ class WaveKVCache:
     def __init__(self, vessel_tensor: torch.Tensor, seen_tokens: int = 0) -> None:
         self.vessel_tensor = vessel_tensor
         self.seen_tokens = seen_tokens
+
+class _WaveAttentionVJPBridge(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, q_t, k_t, v_t, hijacker, mask_jax, hist_jax, pos_offset, step_key):
+        q_j = hijacker._torch_to_jax_zero_copy(q_t)
+        k_j = hijacker._torch_to_jax_zero_copy(k_t)
+        v_j = hijacker._torch_to_jax_zero_copy(v_t)
+
+        def pure_fn(q_in, k_in, v_in):
+            if hijacker.global_hardware_mesh is not None:
+                q_in, k_in, v_in = apply_wave_attention_sharding_rules(
+                    hijacker.global_hardware_mesh, q_in, k_in, v_in
+                )
+            out_j, _ = hijacker.wave_engine(
+                q=q_in,
+                k=k_in,
+                v=v_in,
+                mask=mask_jax,
+                gamma=hijacker.gamma_jax,
+                use_gemma_offset=hijacker.use_gemma_offset,
+                history_vessel=hist_jax,
+                position_offset=pos_offset,
+                mesh=hijacker.global_hardware_mesh,
+            )
+            if hijacker.egregore_bridge_fn is not None and hijacker.egregore_context is not None:
+                out_j, _, _, _ = hijacker.egregore_bridge_fn(
+                    gemma_hidden_state=out_j,
+                    master_params=hijacker.egregore_context["params"],
+                    static_anchors=hijacker.egregore_context["anchors"],
+                    config=hijacker.egregore_context["config"],
+                    rng_key=step_key,
+                    is_training=True,
+                )
+            return out_j
+
+        out_j, vjp_fn = jax.vjp(pure_fn, q_j, k_j, v_j)
+        ctx.vjp_fn = vjp_fn
+        ctx.hijacker = hijacker
+        return hijacker._jax_to_torch_zero_copy(out_j)
+
+    @staticmethod
+    def backward(ctx, grad_out_t):
+        grad_out_j = ctx.hijacker._torch_to_jax_zero_copy(grad_out_t.contiguous())
+        gq, gk, gv = ctx.vjp_fn(grad_out_j)
+        return (
+            ctx.hijacker._jax_to_torch_zero_copy(gq),
+            ctx.hijacker._jax_to_torch_zero_copy(gk),
+            ctx.hijacker._jax_to_torch_zero_copy(gv),
+            None, None, None, None, None
+        )
 
 
 
@@ -157,6 +207,7 @@ class UniversalAttentionWaveHijacker(nn.Module):
             ).to(torch.bfloat16)
         return torch.from_numpy(jax.device_get(jax_array).copy())
 
+
     def forward(
         self,
         hidden_states: torch.Tensor,
@@ -169,22 +220,14 @@ class UniversalAttentionWaveHijacker(nn.Module):
     ) -> Union[Tuple[torch.Tensor, Optional[torch.Tensor]], Tuple[torch.Tensor, Optional[torch.Tensor], Optional[Any]]]:
         """
         100% LLaMA & Gemma compatible hijacking gateway with O(1) KV-vessel,
-        autoregressive position_offset tracking, and inline Egregore v5.4 docking.
+        autoregressive position_offset tracking, inline Egregore v5.4 docking,
+        and zero-copy PyTorch <-> JAX VJP gradient bridge for training.
         """
         current_seq_len = hidden_states.shape[1]
 
         q_states = self.q_proj(hidden_states)
         k_states = self.k_proj(hidden_states)
         v_states = self.v_proj(hidden_states)
-
-        q_jax = self._torch_to_jax_zero_copy(q_states)
-        k_jax = self._torch_to_jax_zero_copy(k_states)
-        v_jax = self._torch_to_jax_zero_copy(v_states)
-
-        if self.global_hardware_mesh is not None:
-            q_jax, k_jax, v_jax = apply_wave_attention_sharding_rules(
-                self.global_hardware_mesh, q_jax, k_jax, v_jax
-            )
 
         # Support both explicit WaveKVCache (v4) and internal stateful KV-vessel tracking (transformers v5.x)
         active_cache = past_key_value
@@ -203,50 +246,74 @@ class UniversalAttentionWaveHijacker(nn.Module):
         if attention_mask is not None:
             clean_bool_mask = attention_mask >= 0.0
             if clean_bool_mask.ndim == 4:
-                # Extract last query row and align trailing key axis to current_seq_len -> [B, 1, current_seq_len, 1]
                 clean_bool_mask = clean_bool_mask[:, :, -1:, -current_seq_len:].transpose(2, 3)
             elif clean_bool_mask.ndim == 2:
-                # [B, K_total_len] -> [B, 1, current_seq_len, 1]
                 clean_bool_mask = clean_bool_mask[:, -current_seq_len:].unsqueeze(1).unsqueeze(-1)
             mask_jax = self._torch_to_jax_zero_copy(clean_bool_mask)
 
-        # 1. Execute O(N) Wave-Attention in JAX XLA with autoregressive position_offset
-        wave_output_jax, updated_vessel_jax = self.wave_engine(
-            q=q_jax,
-            k=k_jax,
-            v=v_jax,
-            mask=mask_jax,
-            gamma=self.gamma_jax,
-            use_gemma_offset=self.use_gemma_offset,
-            history_vessel=history_vessel_jax,
-            position_offset=position_offset,
-            mesh=self.global_hardware_mesh,
-        )
-
-        # 2. Inline Egregore v5.4 Residual Docking (inside XLA before DLPack return)
+        step_key = None
         if self.egregore_bridge_fn is not None and self.egregore_context is not None:
             step_key = jax.random.fold_in(self.egregore_context["rng"], self._step_counter)
             self._step_counter += 1
-            wave_output_jax, _, _, _ = self.egregore_bridge_fn(
-                gemma_hidden_state=wave_output_jax,
-                master_params=self.egregore_context["params"],
-                static_anchors=self.egregore_context["anchors"],
-                config=self.egregore_context["config"],
-                rng_key=step_key,
-                is_training=self.training,
+
+        # Training mode: route through VJP bridge to preserve PyTorch <-> JAX autograd
+        if q_states.requires_grad or k_states.requires_grad or v_states.requires_grad:
+            wave_output_torch = _WaveAttentionVJPBridge.apply(
+                q_states,
+                k_states,
+                v_states,
+                self,
+                mask_jax,
+                history_vessel_jax,
+                position_offset,
+                step_key,
+            )
+            new_kv_cache = None
+            self._internal_wave_cache = None
+
+        # Inference mode: preserve lightweight O(1) serving path without VJP overhead
+        else:
+            q_jax = self._torch_to_jax_zero_copy(q_states)
+            k_jax = self._torch_to_jax_zero_copy(k_states)
+            v_jax = self._torch_to_jax_zero_copy(v_states)
+
+            if self.global_hardware_mesh is not None:
+                q_jax, k_jax, v_jax = apply_wave_attention_sharding_rules(
+                    self.global_hardware_mesh, q_jax, k_jax, v_jax
+                )
+
+            wave_output_jax, updated_vessel_jax = self.wave_engine(
+                q=q_jax,
+                k=k_jax,
+                v=v_jax,
+                mask=mask_jax,
+                gamma=self.gamma_jax,
+                use_gemma_offset=self.use_gemma_offset,
+                history_vessel=history_vessel_jax,
+                position_offset=position_offset,
+                mesh=self.global_hardware_mesh,
             )
 
-        # 3. Zero-copy DLPack return to PyTorch CUDA rails
-        wave_output_torch = self._jax_to_torch_zero_copy(wave_output_jax)
-        updated_vessel_torch = self._jax_to_torch_zero_copy(updated_vessel_jax)
+            if self.egregore_bridge_fn is not None and self.egregore_context is not None:
+                wave_output_jax, _, _, _ = self.egregore_bridge_fn(
+                    gemma_hidden_state=wave_output_jax,
+                    master_params=self.egregore_context["params"],
+                    static_anchors=self.egregore_context["anchors"],
+                    config=self.egregore_context["config"],
+                    rng_key=step_key,
+                    is_training=self.training,
+                )
 
-        new_kv_cache = WaveKVCache(
-            vessel_tensor=updated_vessel_torch,
-            seen_tokens=position_offset + current_seq_len,
-        )
-        self._internal_wave_cache = new_kv_cache if use_cache else None
+            wave_output_torch = self._jax_to_torch_zero_copy(wave_output_jax)
+            updated_vessel_torch = self._jax_to_torch_zero_copy(updated_vessel_jax)
+
+            new_kv_cache = WaveKVCache(
+                vessel_tensor=updated_vessel_torch,
+                seen_tokens=position_offset + current_seq_len,
+            )
+            self._internal_wave_cache = new_kv_cache if use_cache else None
+
         attn_output = self.o_proj(wave_output_torch)
-
 
         # Return 2-tuple when invoked by HuggingFace transformers v5+ decoder layer,
         # while preserving 3-tuple return for standalone unit tests & legacy callers.
