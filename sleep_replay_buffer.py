@@ -3,10 +3,10 @@
 [Sleep-Time Continual Learning Pipeline Blueprint]
 Decoupled asynchronous replay buffer manager bridging daytime inference
 experience filtering (experience_replay_gate.py) with idle-time static
-XLA consolidation loops (CR_egregore_jax_test_v5_1_ventilation.py).
+XLA consolidation loops (CR_egregore_jax_test_v5_4_ventilation.py).
 
 [Usage Example]
-    from CR_egregore_jax_test_v5_1_ventilation import execute_enterprise_training_step
+    from CR_egregore_jax_test_v5_4_ventilation import execute_enterprise_training_step
     from experience_replay_gate import evaluate_experience_value
     from sleep_replay_buffer import SleepReplayBufferManager
 
