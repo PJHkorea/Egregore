@@ -67,14 +67,22 @@ class _WaveAttentionVJPBridge(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, grad_out_t):
+        orig_dtype = grad_out_t.dtype
         grad_out_j = ctx.hijacker._torch_to_jax_zero_copy(grad_out_t.contiguous())
         gq, gk, gv = ctx.vjp_fn(grad_out_j)
+
+        def _sanitize_grad(g):
+            g_fp32 = jnp.nan_to_num(g.astype(jnp.float32), nan=0.0, posinf=1.0, neginf=-1.0)
+            g_clipped = jnp.clip(g_fp32, -10.0, 10.0)
+            return ctx.hijacker._jax_to_torch_zero_copy(g_clipped).to(orig_dtype)
+
         return (
-            ctx.hijacker._jax_to_torch_zero_copy(gq),
-            ctx.hijacker._jax_to_torch_zero_copy(gk),
-            ctx.hijacker._jax_to_torch_zero_copy(gv),
+            _sanitize_grad(gq),
+            _sanitize_grad(gk),
+            _sanitize_grad(gv),
             None, None, None, None, None
         )
+
 
 
 
