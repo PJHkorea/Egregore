@@ -11,6 +11,7 @@ from .local_rectifier import LocalHomeostaticRectifier
 from .torus_rope import TorusTopologyRotaryEmbedding
 from .spmd_lanes import verify_context_vessel_sharding_coherence
 
+
 @jax.tree_util.register_pytree_node_class
 class MultiHeadWaveAttention:
     """
@@ -143,6 +144,7 @@ class MultiHeadWaveAttention:
         ]
         return obj
 
+
     @partial(jax.jit, static_argnums=(0,))
     def __call__(
         self,
@@ -188,6 +190,67 @@ class MultiHeadWaveAttention:
         )
 
 
+    @staticmethod
+    def _chunked_causal_wave_scan(
+        q_wave: jax.Array,
+        k_wave: jax.Array,
+        v_h: jax.Array,
+        init_state: Optional[jax.Array] = None,
+        chunk_size: int = 64,
+    ) -> Tuple[jax.Array, jax.Array]:
+        b, h, t, m = q_wave.shape
+        d = v_h.shape[-1]
+        orig_dtype = q_wave.dtype
+        init_fp32 = (
+            jnp.zeros((b, h, m, d), dtype=jnp.float32)
+            if init_state is None
+            else init_state.astype(jnp.float32)
+        )
+
+        if t == 1:
+            delta_kv = jnp.einsum("bhtm,bhtd->bhmd", k_wave, v_h, preferred_element_type=jnp.float32)
+            final_vessel_fp32 = init_fp32 + delta_kv
+            out = jnp.einsum(
+                "bhtm,bhmd->bhtd",
+                q_wave,
+                final_vessel_fp32.astype(orig_dtype),
+                preferred_element_type=jnp.float32,
+            ).astype(orig_dtype)
+            return out, final_vessel_fp32.astype(orig_dtype)
+
+        pad_len = (chunk_size - (t % chunk_size)) % chunk_size
+        if pad_len > 0:
+            q_wave = jnp.pad(q_wave, ((0, 0), (0, 0), (0, pad_len), (0, 0)))
+            k_wave = jnp.pad(k_wave, ((0, 0), (0, 0), (0, pad_len), (0, 0)))
+            v_h = jnp.pad(v_h, ((0, 0), (0, 0), (0, pad_len), (0, 0)))
+
+        n_chunks = (t + pad_len) // chunk_size
+        qc = q_wave.reshape(b, h, n_chunks, chunk_size, m)
+        kc = k_wave.reshape(b, h, n_chunks, chunk_size, m)
+        vc = v_h.reshape(b, h, n_chunks, chunk_size, d)
+
+        chunk_kv = jnp.einsum("bhncm,bhncd->bhnmd", kc, vc, preferred_element_type=jnp.float32)
+        cum_kv = jnp.cumsum(chunk_kv, axis=2)
+        final_vessel = (init_fp32 + cum_kv[:, :, -1]).astype(orig_dtype)
+        prev_states = jnp.concatenate(
+            [init_fp32[:, :, None], cum_kv[:, :, :-1] + init_fp32[:, :, None]],
+            axis=2,
+        ).astype(orig_dtype)
+
+        causal_mask = jnp.tril(jnp.ones((chunk_size, chunk_size), dtype=jnp.bool_))
+        intra_scores = jnp.where(
+            causal_mask,
+            jnp.einsum("bhncm,bhnkm->bhnck", qc, kc, preferred_element_type=jnp.float32),
+            0.0,
+        ).astype(orig_dtype)
+        out_chunks = (
+            jnp.einsum("bhnck,bhnkd->bhncd", intra_scores, vc, preferred_element_type=jnp.float32)
+            + jnp.einsum("bhncm,bhnmd->bhncd", qc, prev_states, preferred_element_type=jnp.float32)
+        ).astype(orig_dtype)
+
+        return out_chunks.reshape(b, h, t + pad_len, d)[:, :, :t, :], final_vessel
+
+
     def _execute_wave_integration(
         self,
         q_h: jax.Array,
@@ -208,16 +271,19 @@ class MultiHeadWaveAttention:
             else None
         )
 
-        # 1. Compute Fourier orthogonal basis in FP32 to prevent phase degradation
-        omega_vessel = self.vorticity_omega_mesh[None, :, :, None]
-        half_dim = self.head_dim // 2
-        grid_axis = (jnp.arange(half_dim, dtype=jnp.float32) / float(half_dim))[None, None, None, :]
+        
+       # 1. Reconstruction of Fourier Orthogonal Bases 
+        omega_grid = self.vorticity_omega_mesh[None, :, :, None]
+        half_d = self.head_dim // 2
+        phase_steps = (jnp.arange(half_d, dtype=jnp.float32) / float(half_d))[None, None, None, :]
+        basis_matrix = jnp.concatenate(
+            [jnp.sin(omega_grid * phase_steps), jnp.cos(omega_grid * phase_steps)],
+            axis=-1,
+        ).astype(target_dtype)
+        wave_basis_proj = basis_matrix.transpose((0, 1, 3, 2))
 
-        wave_sin = jnp.sin(omega_vessel * grid_axis)
-        wave_cos = jnp.cos(omega_vessel * grid_axis)
-        field_wave_T = jnp.concatenate([wave_sin, wave_cos], axis=-1).astype(target_dtype)
 
-        # 2. O(N) linear wave contraction on K & V streams
+
         K_amplified = k_h * (1.0 + k_h * (1.0 + 0.5 * k_h))
         K_rectified = self.rectifier(
             x=K_amplified,
@@ -225,28 +291,8 @@ class MultiHeadWaveAttention:
             use_gemma_offset=use_gemma_offset,
             mesh=mesh,
         )
-        k_wave = jnp.matmul(field_wave_T, K_rectified.transpose((0, 1, 3, 2)))
-        current_vessel = jnp.matmul(k_wave, v_h)
+        k_wave = jnp.matmul(K_rectified, wave_basis_proj)
 
-        # 3. Constant O(1) incremental KV-vessel accumulation
-        context_vessel = (
-            history_vessel + current_vessel if history_vessel is not None else current_vessel
-        )
-
-        if mesh is not None:
-            context_vessel = verify_context_vessel_sharding_coherence(mesh, context_vessel)
-        else:
-            try:
-                from jax.experimental.shard_map import get_mesh
-                current_mesh = get_mesh()
-                if current_mesh is not None:
-                    context_vessel = verify_context_vessel_sharding_coherence(
-                        current_mesh, context_vessel
-                    )
-            except (ImportError, ValueError, RuntimeError):
-                pass
-
-        # 4. Q-stream decoding and topological manifold restoration
         Q_amplified = q_h * (1.0 + q_h * (1.0 + 0.5 * q_h))
         Q_rectified = self.rectifier(
             x=Q_amplified,
@@ -254,8 +300,31 @@ class MultiHeadWaveAttention:
             use_gemma_offset=use_gemma_offset,
             mesh=mesh,
         )
-        q_wave = jnp.matmul(Q_rectified, field_wave_T.transpose((0, 1, 3, 2)))
-        raw_attention_output = jnp.matmul(q_wave, context_vessel)
+        q_wave = jnp.matmul(Q_rectified, wave_basis_proj)
+
+        # 3 & 4. Chunked causal wave scan + O(1) incremental KV-vessel accumulation
+        raw_attention_output, context_vessel = self._chunked_causal_wave_scan(
+            q_wave=q_wave,
+            k_wave=k_wave,
+            v_h=v_h,
+            init_state=history_vessel,
+            chunk_size=getattr(self, "chunk_size", 64),
+        )
+
+
+        if mesh is not None:
+            context_vessel = verify_context_vessel_sharding_coherence(mesh, context_vessel)
+        else:
+            try:
+                from jax.experimental.shard_map import get_mesh
+                active_grid = get_mesh()
+                if active_grid is not None:
+                    context_vessel = verify_context_vessel_sharding_coherence(
+                        active_grid, context_vessel
+                    )
+            except (ImportError, ValueError, RuntimeError):
+                pass
+
 
         # 5. Branchless firewall and FP32 L2 energy conservation
         sanitized_fp32 = jnp.maximum(raw_attention_output.astype(jnp.float32), 0.0)
