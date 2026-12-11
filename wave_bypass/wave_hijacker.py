@@ -12,12 +12,12 @@ import jax.numpy as jnp
 from typing import Tuple, Any, Optional, Dict, Callable, Union
 from jax.sharding import NamedSharding, PartitionSpec as P
 
-#from .multi_head_wave_attention import MultiHeadWaveAttention
-#from .spmd_lanes import (
-#    establish_global_hardware_sharding_lanes,
-#    apply_wave_attention_sharding_rules,
-#    auto_bootstrap_hardware_mesh,
-#)
+from .multi_head_wave_attention import MultiHeadWaveAttention
+from .spmd_lanes import (
+    establish_global_hardware_sharding_lanes,
+    apply_wave_attention_sharding_rules,
+    auto_bootstrap_hardware_mesh,
+)
 
 class WaveKVCache:
     """O(1) constant-space wave context vessel capsule compatible with HF past_key_value."""
