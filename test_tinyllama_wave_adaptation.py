@@ -13,8 +13,8 @@ import jax
 import jax.numpy as jnp
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
-#import CR_egregore_jax_test_v5_4_ventilation as eng
-#from wave_bypass.wave_hijacker import initialize_wave_serving_engine
+import CR_egregore_jax_test_v5_4_ventilation as eng
+from wave_bypass.wave_hijacker import initialize_wave_serving_engine
 
 
 def run_tinyllama_vjp_alignment_test(model=None, tokenizer=None):
@@ -127,6 +127,7 @@ def run_tinyllama_vjp_alignment_test(model=None, tokenizer=None):
     ]
 
 
+
     # [핵심 수정 1] 196M 대규모 파라미터 동시 업데이트 시 초기 포화 방지를 위해 lr=2e-5 사용
     optimizer = torch.optim.AdamW(trainable_params, lr=2e-5, eps=1e-5)
     model.train()
@@ -153,6 +154,13 @@ def run_tinyllama_vjp_alignment_test(model=None, tokenizer=None):
         if (step + 1) % 15 == 0:
             print(f"[Step {step+1:2d}/60] Alignment Loss: {loss.item():.4f}")
 
+
+    # 3. Restore original inference dtype and verify generation
+    for h in fwd_hooks + grad_hooks:
+        h.remove()
+    for name, module in model.named_modules():
+        if name.endswith(target_modules) or "norm" in name:
+            module.to(orig_dtype)
 
     model.eval()
     inputs = tokenizer("Explain the concept of differential geometry in simple terms:", return_tensors="pt").to(device)
