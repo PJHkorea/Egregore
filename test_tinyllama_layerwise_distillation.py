@@ -14,8 +14,8 @@ import jax
 import jax.numpy as jnp
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
-# import CR_egregore_jax_test_v5_4_ventilation as eng
-# from wave_bypass.wave_hijacker import initialize_wave_serving_engine
+import CR_egregore_jax_test_v5_4_ventilation as eng
+from wave_bypass.wave_hijacker import initialize_wave_serving_engine
 
 
 def run_tinyllama_layerwise_distillation():
