@@ -9,7 +9,7 @@ import torch
 import torch.nn as nn
 import jax
 import jax.numpy as jnp
-from typing import Tuple, Any, Optional, Dict, Callable
+from typing import Tuple, Any, Optional, Dict, Callable, Union
 from jax.sharding import NamedSharding, PartitionSpec as P
 
 from .multi_head_wave_attention import MultiHeadWaveAttention
@@ -25,6 +25,8 @@ class WaveKVCache:
     def __init__(self, vessel_tensor: torch.Tensor, seen_tokens: int = 0) -> None:
         self.vessel_tensor = vessel_tensor
         self.seen_tokens = seen_tokens
+
+
 
 class UniversalAttentionWaveHijacker(nn.Module):
     """Drop-in replacement for LlamaAttention / GemmaAttention with Egregore docking."""
@@ -42,6 +44,8 @@ class UniversalAttentionWaveHijacker(nn.Module):
         self.k_proj = legacy_attention_block.k_proj
         self.v_proj = legacy_attention_block.v_proj
         self.o_proj = legacy_attention_block.o_proj
+        self._internal_wave_cache = None
+
 
         # Support both legacy HF attributes and transformers v4.48+/v5.x `.config` layout
         hf_cfg = getattr(legacy_attention_block, "config", None)
@@ -162,7 +166,7 @@ class UniversalAttentionWaveHijacker(nn.Module):
         output_attentions: bool = False,
         use_cache: bool = False,
         **kwargs,
-    ) -> Tuple[torch.Tensor, Optional[torch.Tensor], Optional[Any]]:
+    ) -> Union[Tuple[torch.Tensor, Optional[torch.Tensor]], Tuple[torch.Tensor, Optional[torch.Tensor], Optional[Any]]]:
         """
         100% LLaMA & Gemma compatible hijacking gateway with O(1) KV-vessel,
         autoregressive position_offset tracking, and inline Egregore v5.4 docking.
@@ -182,11 +186,18 @@ class UniversalAttentionWaveHijacker(nn.Module):
                 self.global_hardware_mesh, q_jax, k_jax, v_jax
             )
 
+        # Support both explicit WaveKVCache (v4) and internal stateful KV-vessel tracking (transformers v5.x)
+        active_cache = past_key_value
+        if active_cache is None and use_cache:
+            if current_seq_len > 1:
+                self._internal_wave_cache = None
+            active_cache = getattr(self, "_internal_wave_cache", None)
+
         history_vessel_jax = None
         position_offset = 0
-        if past_key_value is not None and isinstance(past_key_value, WaveKVCache):
-            history_vessel_jax = self._torch_to_jax_zero_copy(past_key_value.vessel_tensor)
-            position_offset = past_key_value.seen_tokens
+        if active_cache is not None and isinstance(active_cache, WaveKVCache):
+            history_vessel_jax = self._torch_to_jax_zero_copy(active_cache.vessel_tensor)
+            position_offset = active_cache.seen_tokens
 
         mask_jax = None
         if attention_mask is not None:
@@ -198,7 +209,6 @@ class UniversalAttentionWaveHijacker(nn.Module):
                 # [B, K_total_len] -> [B, 1, current_seq_len, 1]
                 clean_bool_mask = clean_bool_mask[:, -current_seq_len:].unsqueeze(1).unsqueeze(-1)
             mask_jax = self._torch_to_jax_zero_copy(clean_bool_mask)
-
 
         # 1. Execute O(N) Wave-Attention in JAX XLA with autoregressive position_offset
         wave_output_jax, updated_vessel_jax = self.wave_engine(
@@ -234,9 +244,15 @@ class UniversalAttentionWaveHijacker(nn.Module):
             vessel_tensor=updated_vessel_torch,
             seen_tokens=position_offset + current_seq_len,
         )
+        self._internal_wave_cache = new_kv_cache if use_cache else None
         attn_output = self.o_proj(wave_output_torch)
 
+        # transformers v5.x expects a 2-tuple (attn_output, attn_weights)
+        import transformers
+        if int(transformers.__version__.split(".")[0]) >= 5:
+            return attn_output, None
         return attn_output, None, new_kv_cache
+
 
 def patch_llama_model_with_wave_attention(
     model: nn.Module,
