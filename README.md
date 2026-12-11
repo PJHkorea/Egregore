@@ -443,12 +443,17 @@ To validate zero-copy cross-framework interoperability on an actual pretrained H
 [LIVE] Pretrained LLM Runtime Hijacking & Generation (TinyLlama-1.1B, NVIDIA T4 GPU)
 ========================================================================================
 [1/4] Loading TinyLlama/TinyLlama-1.1B-Chat-v1.0 onto CUDA (T4 GPU)...
+Loading weights: 100%
+ 201/201 [00:02<00:00, 105.12it/s]
+[transformers] Both `max_new_tokens` (=30) and `max_length`(=2048) seem to have been set. `max_new_tokens` will take precedence. Please refer to the documentation for more information. (https://huggingface.co/docs/transformers/main/en/main_classes/text_generation)
+
 [2/4] Baseline Inference (Original Softmax Model)...
 >> Original: Explain the concept of differential geometry in simple terms:
 
 Differential geometry is a branch of mathematics that deals with the study of geometric structures. It is a branch of mathematics that deals
 
 [3/4] Initializing Egregore v5.4 & Hot-Swapping Attention Layers...
+[transformers] Both `max_new_tokens` (=30) and `max_length`(=2048) seem to have been set. `max_new_tokens` will take precedence. Please refer to the documentation for more information. (https://huggingface.co/docs/transformers/main/en/main_classes/text_generation)
 [HIJACK SUCCESS] Hot-swapped 22 legacy attention layers with Wave-Attention + Egregore docking rails.
 
 [4/4] Hijacked Inference (Wave-Bypass + Egregore v5.4)...
