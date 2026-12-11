@@ -1,7 +1,7 @@
 """
 End-to-End PyTorch <-> JAX VJP Gradient Flow & Readout Alignment Verification
 (HuggingFace TinyLlama-1.1B + wave_bypass + Egregore v5.4).
-File: test_tinyllama_vjp_alignment.py
+File: test_tinyllama_wave_adaptation.py
 """
 
 import os
