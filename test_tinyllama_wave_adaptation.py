@@ -13,11 +13,13 @@ import jax
 import jax.numpy as jnp
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
-import CR_egregore_jax_test_v5_4_ventilation as eng
-from wave_bypass.wave_hijacker import initialize_wave_serving_engine
+#import CR_egregore_jax_test_v5_4_ventilation as eng
+#from wave_bypass.wave_hijacker import initialize_wave_serving_engine
+
 
 
 def run_tinyllama_vjp_alignment_test(model=None, tokenizer=None):
+    torch.manual_seed(42)  # 1. PyTorch 시드 고정 추가
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model_id = "TinyLlama/TinyLlama-1.1B-Chat-v1.0"
 
@@ -133,6 +135,7 @@ def run_tinyllama_vjp_alignment_test(model=None, tokenizer=None):
     model.train()
 
     # 2. 60-step readout alignment loop
+    loss_history = []
     for step in range(60):
         text = train_texts[step % len(train_texts)]
         batch = tokenizer(text, return_tensors="pt").to(device)
@@ -150,9 +153,17 @@ def run_tinyllama_vjp_alignment_test(model=None, tokenizer=None):
 
         loss.backward()
         optimizer.step()
+        loss_history.append(loss.item())
 
         if (step + 1) % 15 == 0:
             print(f"[Step {step+1:2d}/60] Alignment Loss: {loss.item():.4f}")
+
+
+     # 초반 4개 평균 대비 후반 4개 평균 Loss 감소 자동 검증 (단일 배치 편차 방지)
+    initial_avg = sum(loss_history[:4]) / 4.0
+    final_avg = sum(loss_history[-4:]) / 4.0
+    assert final_avg < initial_avg, f"Alignment did not converge: {initial_avg:.4f} -> {final_avg:.4f}"
+    print(f"[PASS] Alignment Convergence Verified: {initial_avg:.4f} -> {final_avg:.4f}")
 
 
     # 3. Restore original inference dtype and verify generation
