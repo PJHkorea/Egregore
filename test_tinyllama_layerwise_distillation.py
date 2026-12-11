@@ -179,23 +179,22 @@ def run_tinyllama_layerwise_distillation():
         optimizer.zero_grad(set_to_none=True)
         outputs = model(input_ids=input_ids, use_cache=False)
 
-        # Compute 1:1 layer-wise MSE + Cosine direction alignment loss in FP32
-        layer_align_loss = 0.0
+        # Compute 1:1 layer-wise Cosine direction alignment loss in FP32 (drop MSE scale conflict)
+        layer_cos_loss = 0.0
         for s_act, t_act_cpu in zip(student_outputs, teacher_targets):
             s_fp32 = torch.nan_to_num(s_act.float(), nan=0.0)
             t_fp32 = t_act_cpu.to(device=device, dtype=torch.float32)
-            mse_term = F.mse_loss(s_fp32, t_fp32)
             cos_term = (1.0 - F.cosine_similarity(s_fp32, t_fp32, dim=-1)).mean()
-            layer_align_loss = layer_align_loss + (mse_term + cos_term)
-        layer_align_loss = layer_align_loss / len(student_outputs)
+            layer_cos_loss = layer_cos_loss + cos_term
+        layer_cos_loss = layer_cos_loss / len(student_outputs)
 
-        # Combine with token-level Cross-Entropy loss (0.2 weight)
+        # Keep token-level Cross-Entropy as primary objective (1.0) + gentle directional guide (0.05)
         logits = torch.nan_to_num(outputs.logits.float(), nan=0.0)
         shift_logits = logits[:, :-1, :].contiguous()
         shift_labels = input_ids[:, 1:].contiguous()
         ce_loss = loss_fct(shift_logits.view(-1, shift_logits.size(-1)), shift_labels.view(-1))
 
-        total_loss = layer_align_loss + 0.2 * ce_loss
+        total_loss = ce_loss + 0.05 * layer_cos_loss
         total_loss.backward()
         optimizer.step()
         loss_history.append(total_loss.item())
@@ -203,8 +202,9 @@ def run_tinyllama_layerwise_distillation():
         if (step + 1) % 15 == 0:
             print(
                 f"[Step {step+1:2d}/60] Total Loss: {total_loss.item():.4f} "
-                f"(LayerAlign: {layer_align_loss.item():.4f} | CE: {ce_loss.item():.4f})"
+                f"(LayerCos: {layer_cos_loss.item():.4f} | CE: {ce_loss.item():.4f})"
             )
+
 
     # Verify deterministic convergence across initial vs. final cycle average
     initial_avg = sum(loss_history[:4]) / 4.0
