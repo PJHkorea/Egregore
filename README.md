@@ -637,7 +637,7 @@ Extending the 1:1 layer-wise distillation pipeline to 250 steps with a 20-step l
 
 
 
-### 8.5 480-Step Multi-Sequence Cosine Distillation with Chunked Causal Wave Scanning
+### 8.5 480-Step Multi-Sequence Cosine Distillation with Chunked Causal Wave Scanning (`test_tinyllama_480step_cosine_distill.py`)
 
 Upgrading `MultiHeadWaveAttention` with **chunked causal wave scanning** (`_chunked_causal_wave_scan`, `chunk_size=64`) and scaling the Teacher-Student distillation corpus to **8 diverse sequences** over **480 cosine-annealed steps** drives cycle-averaged Cross-Entropy down by **57.5%** (`10.9703 -> 4.6615`) under strict causal prefix masking while restoring dense domain vocabulary clusters:
 
