@@ -148,8 +148,12 @@ def run_full_suite(engine_module, dim=2048, layers=18):
     print("=" * 84)
 
 
-import sys
-
 if __name__ == "__main__":
-    current_notebook_env = sys.modules[__name__]
-    run_full_suite(current_notebook_env, dim=2048, layers=18)
+    run_full_suite(eng, dim=2048, layers=18)
+
+
+#import sys
+
+#if __name__ == "__main__":
+#    current_notebook_env = sys.modules[__name__]
+#    run_full_suite(current_notebook_env, dim=2048, layers=18)
