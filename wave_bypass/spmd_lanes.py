@@ -1,5 +1,12 @@
 # spmd_lanes.py  1단계: 분산 샤딩 펜스 및 부트스트랩
 
+# NOTE (Scaling & Hybrid FFI Caveats):
+# 1. Default 4-way 'model' partitioning aligns with 8~32 head architectures (TinyLlama, Gemma-2B/9B).
+#    For 70B+ models on 8-GPU NVLink nodes, simply adjust `num_model_partitions = 8`.
+# 2. When using PyTorch <-> JAX DLPack hijacking (`wave_hijacker.py`), ensure PyTorch layers
+#    are not split via pipeline parallelism (`device_map="auto"`) across mismatched device grids;
+#    for 70B+ multi-node runs, prefer pure JAX weight execution or aligned Tensor Parallelism.
+
 """
 JAX XLA SPMD Sharding Orchestrator & Hardware Bootstrap
 File: wave_bypass/spmd_lanes.py
