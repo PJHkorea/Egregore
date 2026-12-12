@@ -26,6 +26,19 @@ contaminating the core v5.4 XLA computational graph.
 ====================================================================
 """
 
+# ========================================================================================
+# [ARCHITECTURAL NOTES & SCALING TRADE-OFFS]
+# ========================================================================================
+# 1. Exact Percentile vs. Approximate Top-K (`jnp.percentile` vs. `jax.lax.approx_max_k`):
+#    Currently uses standard `jnp.percentile(..., 90.0)` to guarantee 100% deterministic
+#    thresholding and cross-backend parity across legacy NVIDIA GPUs (T4), TPU pods, and CPU.
+#    For typical telemetry tensors (e.g., [B=4, T=1024, 1] -> 4,096 scalars), exact sorting
+#    incurs negligible microsecond overhead.
+# 2. Extreme Long-Context / Massive Batch Scaling (B >= 32, T >= 8192):
+#    When scaling to massive batch-sequence products on TPU/Ampere+ clusters, `jnp.percentile`
+#    can be swapped with `jax.lax.approx_max_k` (taking the minimum of top k = int(0.1 * T))
+#    to eliminate full-array sorting latency and reduce XLA HLO graph size.
+# ========================================================================================
 
 
 
