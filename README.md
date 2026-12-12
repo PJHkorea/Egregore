@@ -12,6 +12,20 @@
 > Unlike discrete MoE routing or unconstrained residual layers that suffer from XLA branch stalls, gradient spikes, and representation collapse, **Egregore** replaces hard branching with continuous **Sphere–Torus manifold interpolation**, an **adaptive variance-aware residual gate** (Schrödinger-Casimir filter), and **branchless Gram-Schmidt orthogonal phase ventilation**. This guarantees strictly unit-norm (L₂ = 1.0), echo-chamber-free latent representations in a single branchless XLA kernel, safely injectable into pretrained LLM residual streams (`bfloat16` / `D=2048+`).
 
 ---
+## Quick Engineering Recipes & Verification Index
+
+For ML engineers and researchers looking to reuse specific architectural patterns or verification suites from this repository:
+
+| Engineering Recipe / Pattern | Primary File(s) | Key Verified Metric | Details |
+| :--- | :--- | :--- | :--- |
+| **Branchless Topo-Geometric Core & 3-Rail MUX** | `CR_egregore_jax_test_v5_4_ventilation.py` | Unit-norm $L_2 = 0.999999$, `0.000000` inference bypass | [Section 1–3](#1-architectural-overview) |
+| **Sleep-Time Continual Learning & `uint16` Bitcast** | `experience_replay_gate.py`, `sleep_replay_buffer.py`, `sleep_consolidation_orchestrator.py` | `0.000000` bitcast delta, 90th-percentile spike retention | [Section 5](#5-1-sleep-time-orchestration-extension-experience_replay_gatepy--sleep_replay_bufferpy) |
+| **18-Layer Cascading & 240× Wave Surge Docking** | `test_egregore_18layer_docking.py` | `0.00005 ~ 0.00009` bounded intervention ratio | [Section 6](#6-multi-layer-cascading--softmax-bypass-docking-verification-test_egregore_18layer_dockingpy) |
+| **O(1) KV-Vessel Serving & Context Scaling Profile** | `wave_bypass/`, `test_tinyllama_serving_profile.py` | **+2.0% VRAM** across 29× context growth (62 → 1,802 tokens) | [Section 8.1](#81-steady-state-serving-throughput--o1-vram-scaling-profile-test_tinyllama_serving_profilepy) |
+| **Bidirectional PyTorch $\leftrightarrow$ JAX `jax.vjp` Bridge** | `wave_bypass/wave_hijacker.py`, `test_tinyllama_wave_adaptation.py` | End-to-end gradient flow back to Layer 0 `q_proj` | [Section 8.2](#82-bidirectional-pytorch-leftrightarrow-jax-vjp-gradient-flow--alignment-test_tinyllama_wave_adaptationpy) |
+| **Zero-VRAM CPU-Cached Layer-Wise Cosine Distillation** | `test_tinyllama_480step_cosine_distill.py` | **-57.5% CE Loss** (`10.97 -> 4.66`), `0.000000` future leakage | [Section 8.3–8.5](#85-480-step-multi-sequence-cosine-distillation-with-chunked-causal-wave-scanning) |
+
+---
 
 ## 1. Architectural Overview
 
