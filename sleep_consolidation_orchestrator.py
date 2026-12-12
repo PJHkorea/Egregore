@@ -1,5 +1,20 @@
 #sleep_consolidation_orchestrator.py
 
+# ========================================================================================
+# [ARCHITECTURAL NOTES & MULTI-LAYER LLM SERVING ROADMAP]
+# ========================================================================================
+# 1. Pre-Residual Backbone Capture (Double-Shift Prevention):
+#    `daytime_step` intentionally serializes the raw pre-residual `hidden_stream` rather
+#    than `adapted`, preventing cumulative distribution drift (double-shift) when the
+#    trajectory is replayed through `execute_production_energy_parity_layer` during sleep.
+# 2. Multi-Layer Hijacking I/O Filtering (WaveHijacker Integration):
+#    When coupling this orchestrator with multi-layer LLM backbones (22~42 layers via
+#    `wave_hijacker.py`), avoid triggering `push_async` across every transformer block
+#    simultaneously. Instead, attach the replay gate hook only to designated global/bottleneck
+#    layers (e.g., the final decoder block or global attention layers in Gemma-2) to keep
+#    disk I/O overhead negligible during high-throughput autoregressive serving.
+# ========================================================================================
+
 
 import os, shutil, jax, jax.numpy as jnp, optax
 import CR_egregore_jax_test_v5_4_ventilation as core
