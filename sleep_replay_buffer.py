@@ -32,6 +32,20 @@ XLA consolidation loops (CR_egregore_jax_test_v5_4_ventilation.py).
         )
 ====================================================================
 """
+# ========================================================================================
+# [ARCHITECTURAL NOTES & STORAGE SCALING TRADE-OFFS]
+# ========================================================================================
+# 1. Flat-Directory C-Level Lexicographical Sorting (`files.sort()`):
+#    Under the default `max_capacity = 2048` single-directory invariant, every path returned
+#    by `glob.glob(os.path.join(self.buffer_dir, "exp_*.npz"))` shares an identical directory
+#    prefix. Direct `.sort()` leverages Python's native C-level Timsort without per-item
+#    Python callback overhead while ordering strictly by `exp_{score:.4f}_{timestamp_ns}`.
+# 2. Hierarchical / Multi-Shard Buffer Scaling:
+#    If extending the replay buffer to multi-directory sharding or distributed object stores
+#    (e.g., partitioning by date/node to hold 100k+ trajectories), explicitly pass
+#    `key=os.path.basename` to `.sort()` so priority ordering remains decoupled from
+#    parent directory paths.
+# ========================================================================================
 
 
 import os
