@@ -115,6 +115,19 @@ def run_gemma2_2b_hybrid_distill(total_steps: int = 480):
     print("[STAGE 2] End-to-End PyTorch <-> JAX VJP & 1:1 Hybrid Layer Distillation")
     print("=" * 88)
 
+    # Freeze backbone & enable gradient checkpointing BEFORE Pre-Check VJP probe
+    orig_dtype = next(model.parameters()).dtype
+    for param in model.parameters():
+        param.requires_grad = False
+    for l_idx in global_layer_indices:
+        for param in model.model.layers[l_idx].self_attn.parameters():
+            param.requires_grad = True
+
+    model.config.use_cache = False
+    model.gradient_checkpointing_enable()
+    model.enable_input_require_grads()
+    model.train()
+
     # 0. Pre-check: Verify VJP backward reaches first hijacked layer (Layer 1)
     first_hijacked_idx = global_layer_indices[0]
     model.zero_grad(set_to_none=True)
@@ -141,8 +154,7 @@ def run_gemma2_2b_hybrid_distill(total_steps: int = 480):
     )
     model.zero_grad(set_to_none=True)
 
-    # 1. Freeze backbone and promote ONLY hijacked global layers & their norms to FP32
-    orig_dtype = next(model.parameters()).dtype
+    # 1. Promote ONLY hijacked global layers & their norms to FP32
     for param in model.parameters():
         param.requires_grad = False
 
@@ -208,12 +220,7 @@ def run_gemma2_2b_hybrid_distill(total_steps: int = 480):
         return max(0.05, 0.5 * (1.0 + math.cos(math.pi * progress)))
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=_lr_lambda)
-    model.config.use_cache = False
-    model.gradient_checkpointing_enable()
-    model.enable_input_require_grads()
-    model.train()
 
-    model.train()
 
     # 2. 480-step hybrid cosine distillation loop
     ce_history = []
