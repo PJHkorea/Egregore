@@ -179,8 +179,9 @@ Config | Shape: (2, 128, 2048) | Precision: bfloat16 | Mode: is_training=True
 [PASS] 1. JAX GQA (16Q:4KV) & Offset Phase Shift | Diff(pos=10 vs pos=0): 0.041284
 [HIJACK SUCCESS] Hot-swapped 1 legacy attention layers (all attention layers) with Wave-Attention + Egregore docking rails.
 [PASS] 2. Hijacker GQA & seen_tokens Tracking | Tokens: 12 -> 15 | Vessel: (2, 16, 64, 128)
+[PASS] 3. Chunked Causal Ordering (T=70) | Max Future Leakage: 0.000000
 --------------------------------------------------------------------------------------
-[SUCCESS] GQA & Autoregressive RoPE Offset Verified Cleanly!
+[SUCCESS] GQA, Autoregressive RoPE Offset & Causal Scan Verified Cleanly!
 ```
 
 ---
