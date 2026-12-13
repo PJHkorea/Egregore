@@ -14,8 +14,8 @@ import jax
 import jax.numpy as jnp
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
-#import CR_egregore_jax_test_v5_4_ventilation as eng
-#from wave_bypass.wave_hijacker import initialize_wave_serving_engine
+import CR_egregore_jax_test_v5_4_ventilation as eng
+from wave_bypass.wave_hijacker import initialize_wave_serving_engine
 
 
 def run_gemma2_2b_hybrid_distill(total_steps: int = 480):
@@ -209,7 +209,9 @@ def run_gemma2_2b_hybrid_distill(total_steps: int = 480):
             {"params": base_params, "lr": 2e-5},
         ],
         eps=1e-5,
+        foreach=False,  # <--- 일괄 임시 버퍼 할당 방지 (테스트중 18 MB 부족)
     )
+
 
     warmup_steps = 30
 
