@@ -132,9 +132,9 @@ Config | Shape: (2, 128, 2048) | Precision: bfloat16 | Mode: is_training=True
 ```
 
 ---
-
-```text
 ### colab/gemma3_1b/03_experience_replay_gate.py
+```text
+
 ========================================================================================
 [TEST] Egregore Experience Replay Gate Verification (6-Scenario Suite)
 ========================================================================================
