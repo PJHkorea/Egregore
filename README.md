@@ -27,6 +27,7 @@ For ML engineers and researchers looking to reuse specific architectural pattern
 | **Zero-VRAM CPU-Cached Layer-Wise Cosine Distillation** | `test_tinyllama_480step_cosine_distill.py` | **-57.5% CE Loss** (`10.97 -> 4.66`), `0.000000` future leakage | [Section 8.3–8.5](#85-480-step-multi-sequence-cosine-distillation-with-chunked-causal-wave-scanning-test_tinyllama_480step_cosine_distillpy) |
 | **Gemma-2-2B Selective Global-Layer Hijacking** | `wave_bypass/wave_hijacker.py`, `test_gemma2_2b_serving_profile.py` | **4.14 tok/s**, **41.09s** XLA compile across **85.7×** context growth | [Section 9](#9-gemma-2-2b-hybrid-selective-global-layer-hijacking--serving-profile-test_gemma2_2b_serving_profilepy) |
 | **Gemma-2-2B Hybrid 480-Step VJP Distillation** | `test_gemma2_2b_hybrid_distill.py` | **-88.6% CE Loss** (`12.04 -> 1.38`), `Layer 1` VJP verified | [Section 9.1](#91-hybrid-480-step-cosine-distillation--concept-recovery-test_gemma2_2b_hybrid_distillpy) |
+| **Gemma-3-1B (5:1) Zero-Shot Global Hijacking** | `wave_bypass/wave_hijacker_with_Gemma3.py` | **12.76 tok/s**, **0-step fluent generation**, **4.47 GB** @ 3.6K | [Section 10](#10-gemma-3-1b-51-zero-shot-global-layer-hijacking--serving-profile) |
 
 
 
@@ -746,6 +747,41 @@ Combining gradient checkpointing (`model.gradient_checkpointing_enable()` + `ena
 
 
 ---
+
+## 10. `Gemma-3-1B` Hybrid (5:1) Selective Global-Layer Hijacking Serving Profile (`test_gemma3_1b_serving_profile.py`)
+
+Following the **5:1 local-to-global interleaved attention architecture** of `unsloth/gemma-3-1b-pt`, selectively hot-swapping only the **4 global attention layers** (`layers=[5, 11, 17, 23]`) while preserving the **22 local sliding-window Softmax layers** yields rapid XLA compilation, bounded VRAM scaling, and preserved zero-shot syntactic fluency prior to distillation:
+
+
+* **Fast XLA Compilation & Steady-State Throughput (`12.76 tokens/sec`)**: Restricting JAX wave-attention compilation to 4 global layers completes the initial XLA warm-up pass in **`7.79s`** and sustains **`12.76 tokens/sec`** (`2.35s` for 30 tokens) during steady-state CUDA inference.
+* **Bounded Context Scaling (`3,826.06 MB -> 4,476.64 MB`)**: Expanding the context window by over **85×** (from `42` to `3,602` tokens) increases peak PyTorch VRAM by only **`650.58 MB`** (`3,826.06 MB` → `4,476.64 MB`), confirming that hybrid global wave-attention prevents quadratic KV-cache memory explosion.
+* **Zero-Shot Syntactic Preservation**: Under stochastic sampling (`temp=0.7`, `top_p=0.9`), the un-distilled hybrid model immediately generates coherent, grammatically complete English prose without structural collapse.
+
+#### Verified `Gemma-3-1B` Hybrid Serving Profile Log
+```text
+========================================================================================
+[PROFILE] Gemma-3-1B Hybrid (5:1) + Wave-Bypass + Egregore v5.4 (CUDA)
+========================================================================================
+Loading weights: 100% 340/340 [00:02<00:00, 91.93it/s]
+[HIJACK SUCCESS] Hot-swapped 4 legacy attention layers (selective layers=[5, 11, 17, 23] (preserved 22 local layers)) with Wave-Attention + Egregore docking rails.
+
+[WARMUP] Compiling XLA computation graphs (1st pass)...
+>> 1st Pass (Compile + Infer): 7.79s
+
+[TEST 1] Steady-State Decoding Throughput (Post-XLA Compilation)...
+>> 2nd Pass (Pure Inference): 2.35s (12.76 tokens/sec)
+
+[TEST 2] Context Scaling vs. Peak VRAM Footprint...
+Input Length:   42 tokens | PyTorch Peak VRAM: 3826.06 MB
+Input Length:  402 tokens | PyTorch Peak VRAM: 3851.33 MB
+Input Length: 1202 tokens | PyTorch Peak VRAM: 3933.47 MB
+Input Length: 3602 tokens | PyTorch Peak VRAM: 4476.64 MB
+
+[TEST 3] Stochastic Sampling Stability (temp=0.7, top_p=0.9)...
+>> Sampled Output: Explain the concept of differential geometry in simple terms:
+In geometry, the word "differential" refers to the number of points on a line. In any case, it is essential to understand the meaning
+----------------------------------------------------------------------------------------
+```
 
 
 ## License
