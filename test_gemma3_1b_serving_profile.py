@@ -15,7 +15,7 @@ import jax.numpy as jnp
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
 import CR_egregore_jax_test_v5_4_ventilation as eng
-from wave_bypass.wave_hijacker import initialize_wave_serving_engine # 먼저 wave_bypass/test_wave_bypass_modules.py 사용 추후 wave_bypass/wave_hijacker.py 전체교체예정
+from wave_bypass.wave_hijacker import initialize_wave_serving_engine 
 
 
 def run_gemma3_1b_serving_profile():
