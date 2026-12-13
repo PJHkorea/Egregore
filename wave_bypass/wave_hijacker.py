@@ -1,7 +1,7 @@
 # wave_hijacker.py   4단계: DLPack FFI 하이재커 + Egregore 도킹
 """
-Universal LLaMA & Gemma Runtime Hijacking Core with DLPack Zero-Copy Bridge
-and Egregore v5.4 Residual Docking Support.
+Universal LLaMA & Gemma (1/2/3) Runtime Hijacking Core with DLPack Zero-Copy Bridge,
+QK-Norm Preservation, and Egregore v5.4 Residual Docking Support.
 File: wave_bypass/wave_hijacker.py
 """
 
@@ -11,19 +11,20 @@ File: wave_bypass/wave_hijacker.py
 ========================================================================================
 1. Current Design Trade-Off (Zero-Copy DLPack FFI Bridge):
    This module acts as a hot-swap adapter enabling existing PyTorch/HuggingFace models
-   (LLaMA, Gemma-2, etc.) and PEFT/LoRA pipelines to utilize the pure JAX/XLA wave-attention
-   and Egregore v5.4 engines without rewriting model backbones. While DLPack transfers
-   tensors with zero memory copy, per-layer Python/FFI dispatch introduces host-device
-   synchronization overhead during autoregressive decoding.
+   (LLaMA, Gemma-2, Gemma-3, etc.) and PEFT/LoRA pipelines to utilize the pure JAX/XLA
+   wave-attention and Egregore v5.4 engines without rewriting model backbones. While
+   DLPack transfers tensors with zero memory copy, per-layer Python/FFI dispatch introduces
+   host-device synchronization overhead during autoregressive decoding.
 
 2. Elimination of FFI Overhead for Production / Cluster Scaling:
    - Pure JAX/Flax Native Port: Researchers deploying on TPU pods or multi-GPU XLA
      clusters can bypass this PyTorch wrapper entirely and invoke `MultiHeadWaveAttention`
      and `apply_gemma_residual_bridge` directly inside native Flax NNX / MaxText layers
      wrapped in `jax.lax.scan` for zero-FFI end-to-end compilation.
-   - Selective Global-Layer Hijacking (Gemma-2/3 Hybrid): For alternating local/global
-     attention models, patching only global attention layers cuts FFI round-trips by 50%
-     while preserving O(1) KV-vessel memory scaling on long contexts.
+   - Selective Global-Layer Hijacking (Gemma-2 1:1 & Gemma-3 5:1 Hybrid): For alternating
+     local/global attention models, patching only global attention layers cuts FFI
+     round-trips by 50% (Gemma-2) to ~83% (Gemma-3) while preserving O(1) KV-vessel memory
+     scaling on long contexts.
    - Custom Triton Kernels: For PyTorch-only serving stacks, the hardened math kernels in
      `wave_bypass/` can be ported directly to OpenAI Triton for `torch.compile` fusion.
 ========================================================================================
@@ -50,6 +51,7 @@ class WaveKVCache:
     def __init__(self, vessel_tensor: torch.Tensor, seen_tokens: int = 0) -> None:
         self.vessel_tensor = vessel_tensor
         self.seen_tokens = seen_tokens
+
 
 class _WaveAttentionVJPBridge(torch.autograd.Function):
     @staticmethod
@@ -127,7 +129,11 @@ class UniversalAttentionWaveHijacker(nn.Module):
         self.k_proj = legacy_attention_block.k_proj
         self.v_proj = legacy_attention_block.v_proj
         self.o_proj = legacy_attention_block.o_proj
+        # Gemma-3 QK-Norm compatibility (falls back to None for Gemma-2 / LLaMA)
+        self.q_norm = getattr(legacy_attention_block, "q_norm", None)
+        self.k_norm = getattr(legacy_attention_block, "k_norm", None)
         self._internal_wave_cache = None
+
 
 
         # Support both legacy HF attributes and transformers v4.48+/v5.x `.config` layout
@@ -167,16 +173,18 @@ class UniversalAttentionWaveHijacker(nn.Module):
         legacy_class_name = legacy_attention_block.__class__.__name__
         self.use_gemma_offset = "Gemma" in legacy_class_name
 
-        # Extract native RoPE theta/base from HF Gemma/LLaMA block (10000.0 or 500000.0)
+          # Extract native RoPE theta/base from HF Gemma(1/2/3)/LLaMA block (10000.0, 500000.0, or 1000000.0)
+        text_cfg = getattr(hf_cfg, "text_config", hf_cfg) if hf_cfg is not None else None
         rope_base = getattr(
             legacy_attention_block,
             "rope_theta",
-            getattr(hf_cfg, "rope_theta", None),
+            getattr(text_cfg, "rope_theta", None),
         )
         if rope_base is None and hasattr(legacy_attention_block, "rotary_emb"):
             rope_base = getattr(legacy_attention_block.rotary_emb, "base", 10000.0)
         if rope_base is None:
             rope_base = 10000.0
+
 
         self.wave_engine = MultiHeadWaveAttention(
             embed_dim=self.hidden_size,
@@ -262,11 +270,22 @@ class UniversalAttentionWaveHijacker(nn.Module):
         autoregressive position_offset tracking, inline Egregore v5.4 docking,
         and zero-copy PyTorch <-> JAX VJP gradient bridge for training.
         """
+
         current_seq_len = hidden_states.shape[1]
 
         q_states = self.q_proj(hidden_states)
         k_states = self.k_proj(hidden_states)
         v_states = self.v_proj(hidden_states)
+
+        # Gemma-3 QK-Norm support (reshape to [B, T, H, D] for per-head RMSNorm, then restore 3D)
+        if getattr(self, "q_norm", None) is not None:
+            head_dim = self.q_norm.weight.shape[0]
+            q_states = self.q_norm(q_states.view(*q_states.shape[:-1], -1, head_dim)).reshape_as(q_states)
+        if getattr(self, "k_norm", None) is not None:
+            head_dim = self.k_norm.weight.shape[0]
+            k_states = self.k_norm(k_states.view(*k_states.shape[:-1], -1, head_dim)).reshape_as(k_states)
+
+
 
         # Gemma-2 passes cache_position / HybridCache without explicit use_cache=True
         effective_use_cache = use_cache or (
@@ -370,10 +389,12 @@ class UniversalAttentionWaveHijacker(nn.Module):
             return attn_output, None
         return attn_output, None, new_kv_cache
 
-
 def _check_attn_class(mod: nn.Module) -> bool:
     cls_str = mod.__class__.__name__
-    return any(tag in cls_str for tag in ("LlamaAttention", "GemmaAttention", "Gemma2Attention"))
+    return any(
+        tag in cls_str
+        for tag in ("LlamaAttention", "GemmaAttention", "Gemma2Attention", "Gemma3Attention")
+    )
 
 
 def patch_llama_model_with_wave_attention(
@@ -384,13 +405,20 @@ def patch_llama_model_with_wave_attention(
     egregore_context: Optional[Dict[str, Any]] = None,
     target_layer_indices: Optional[Sequence[int]] = None,
 ) -> nn.Module:
-    """Hot-swaps LlamaAttention / GemmaAttention / Gemma2Attention layers with Wave-Attention."""
+    """Hot-swaps LlamaAttention / Gemma(1/2/3)Attention layers with Wave-Attention."""
     target_set = set(target_layer_indices) if target_layer_indices is not None else None
     hijacked_count = 0
     skipped_local_count = 0
     mesh_target = int(mesh_shape)
 
-    decoder_layers = getattr(getattr(model, "model", model), "layers", None)
+    # Support Gemma-3 multimodal wrappers (model.language_model.model.layers / model.model.language_model.layers)
+    base_model = getattr(model, "language_model", model)
+    inner_model = getattr(base_model, "model", base_model)
+    if hasattr(inner_model, "language_model"):
+        inner_model = inner_model.language_model
+        inner_model = getattr(inner_model, "model", inner_model)
+    decoder_layers = getattr(inner_model, "layers", None)
+
     if decoder_layers is not None and isinstance(decoder_layers, nn.ModuleList):
         for layer_idx, layer_module in enumerate(decoder_layers):
             if target_set is not None and layer_idx not in target_set:
@@ -435,6 +463,7 @@ def patch_llama_model_with_wave_attention(
     return model
 
 
+
 def initialize_wave_serving_engine(
     pytorch_model: nn.Module,
     mesh_shape: int = 64,
@@ -455,4 +484,3 @@ def initialize_wave_serving_engine(
     )
     hijacked_model.global_hardware_mesh = global_mesh
     return hijacked_model
-
