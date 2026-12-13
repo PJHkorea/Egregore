@@ -25,6 +25,7 @@ For ML engineers and researchers looking to reuse specific architectural pattern
 | **Bidirectional PyTorch $\leftrightarrow$ JAX `jax.vjp` Bridge** | `wave_bypass/wave_hijacker.py`, `test_tinyllama_wave_adaptation.py` | End-to-end gradient flow back to Layer 0 `q_proj` | [Section 8.2](#82-bidirectional-pytorch-leftrightarrow-jax-vjp-gradient-flow--alignment-test_tinyllama_wave_adaptationpy) |
 | **Zero-VRAM CPU-Cached Layer-Wise Cosine Distillation** | `test_tinyllama_480step_cosine_distill.py` | **-57.5% CE Loss** (`10.97 -> 4.66`), `0.000000` future leakage | [Section 8.3–8.5](#85-480-step-multi-sequence-cosine-distillation-with-chunked-causal-wave-scanning-test_tinyllama_480step_cosine_distillpy) |
 | **Gemma-2-2B Selective Global-Layer Hijacking** | `wave_bypass/wave_hijacker.py`, `test_gemma2_2b_serving_profile.py` | **4.14 tok/s**, **41.09s** XLA compile across **85.7×** context growth | [Section 9](#9-gemma-2-2b-hybrid-selective-global-layer-hijacking--serving-profile-test_gemma2_2b_serving_profilepy) |
+| **Gemma-2-2B Hybrid 480-Step VJP Distillation** | `test_gemma2_2b_hybrid_distill.py` | **-88.6% CE Loss** (`12.04 -> 1.38`), `Layer 1` VJP verified | [Section 9.1](#91-hybrid-480-step-cosine-distillation--concept-recovery-test_gemma2_2b_hybrid_distillpy) |
 
 
 
