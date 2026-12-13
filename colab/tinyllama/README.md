@@ -23,7 +23,7 @@ This folder provides 18 ordered scripts (`01_` through `18_`) to run the **worst
 ### Phase 4: TinyLlama-1.1B Full-Layer Serving & VJP Distillation (`16_` – `18_`)
 * **`16_hf_login_and_model_loader.py`**: Loads `TinyLlama/TinyLlama-1.1B-Chat-v1.0` onto CUDA (no gated token required).
 * **`17_test_tinyllama_serving_profile.py`**: *(Fresh runtime)* Hot-swaps **all 22 GQA attention layers (100%)** and benchmarks strict `O(1)` VRAM invariance (`+2.0%` from 62 to 1,802 tokens).
-* **`18_test_tinyllama_wave_distill.py`**: *(Fresh runtime)* Verifies end-to-end PyTorch \(\leftrightarrow\) JAX VJP gradient flow all the way back to Layer 0 over 480 steps (`CE Loss: 10.97 -> 4.66`).
+* **`18_test_tinyllama_wave_distill.py`**: *(Fresh runtime)* Verifies end-to-end PyTorch $\leftrightarrow$ JAX VJP gradient flow all the way back to Layer 0 over 480 steps (`CE Loss: 10.97 -> 4.66`).
 
 ---
 
