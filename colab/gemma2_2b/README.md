@@ -23,7 +23,7 @@ This folder provides 18 ordered scripts (`01_` through `18_`) to run the Gemma-2
 ### Phase 4: Gemma-2-2B Model Serving & VJP Distillation (`16_` – `18_`)
 * **`16_hf_login_and_model_loader.py`**: Authenticates with HuggingFace (`HF_TOKEN`) and loads the Gemma-2-2B checkpoint onto CUDA.
 * **`17_test_gemma2_2b_serving_profile.py`**: *(Fresh runtime)* Hot-swaps the 13 alternating global attention layers (`1:1` hybrid) and benchmarks `O(1)` VRAM scaling up to 3,602 tokens.
-* **`18_test_gemma2_2b_hybrid_distill.py`**: *(Fresh runtime)* Runs 480-step PyTorch \(\leftrightarrow\) JAX VJP distillation across the 13 hijacked global layers using CPU RAM teacher caching (`CE Loss: 12.04 -> 1.38`).
+* **`18_test_gemma2_2b_hybrid_distill.py`**: *(Fresh runtime)* Runs 480-step PyTorch $\leftrightarrow$ JAX VJP distillation across the 13 hijacked global layers using CPU RAM teacher caching (`CE Loss: 12.04 -> 1.38`).
 
 ---
 
