@@ -5,7 +5,7 @@ File: test_gemma2_2b_serving_profile.py
 """
 
 import os
-os.environ["XLA_PYTHON_CLIENT_MEM_FRACTION"] = "0.45"
+os.environ["XLA_PYTHON_CLIENT_MEM_FRACTION"] = "0.15"
 
 import sys
 import time
