@@ -401,84 +401,6 @@ def initialize_wave_serving_engine(
     alpha: float = 0.01,
     egregore_bridge_fn: Optional[Callable] = None,
     egregore_context: Optional[Dict[str, Any]] = None,
-    target_layer_indices: Optional[Sequence[int]] = None,
-) -> nn.Module:
-    """
-    Recursively traverses a pretrained HuggingFace model and replaces target
-    Attention modules in-place with UniversalAttentionWaveHijacker.
-
-    Args:
-        target_layer_indices: Optional list/set of decoder layer indices to hijack.
-            - None (default): Hijacks all supported attention layers (TinyLlama, Gemma-1).
-            - Sequence[int]: Hijacks only specified layer indices (e.g., global attention
-              layers in Gemma-2/3 hybrid sliding-window architectures).
-    """
-    target_set = set(target_layer_indices) if target_layer_indices is not None else None
-    hijacked_count = 0
-    skipped_local_count = 0
-
-    # 1. Fast-path for standard HuggingFace CausalLM decoder stacks (model.model.layers)
-    decoder_layers = getattr(getattr(pytorch_model, "model", None), "layers", None)
-    if decoder_layers is not None and isinstance(decoder_layers, nn.ModuleList):
-        for layer_idx, layer_module in enumerate(decoder_layers):
-            if target_set is not None and layer_idx not in target_set:
-                skipped_local_count += 1
-                continue
-
-            if hasattr(layer_module, "self_attn"):
-                attn_module = layer_module.self_attn
-                if _is_supported_attention(attn_module):
-                    layer_module.self_attn = UniversalAttentionWaveHijacker(
-                        original_attn=attn_module,
-                        mesh_shape=mesh_shape,
-                        alpha=alpha,
-                        egregore_bridge_fn=egregore_bridge_fn,
-                        egregore_context=egregore_context,
-                    )
-                    hijacked_count += 1
-    else:
-        # 2. Fallback recursive traversal for custom or non-standard model wrappers
-        def _recursive_replace(parent: nn.Module) -> None:
-            nonlocal hijacked_count
-            for name, child in parent.named_children():
-                if _is_supported_attention(child):
-                    setattr(
-                        parent,
-                        name,
-                        UniversalAttentionWaveHijacker(
-                            original_attn=child,
-                            mesh_shape=mesh_shape,
-                            alpha=alpha,
-                            egregore_bridge_fn=egregore_bridge_fn,
-                            egregore_context=egregore_context,
-                        ),
-                    )
-                    hijacked_count += 1
-                else:
-                    _recursive_replace(child)
-
-        _recursive_replace(pytorch_model)
-
-    mode_info = (
-        f"selective layers={sorted(target_set)} (preserved {skipped_local_count} local layers)"
-        if target_set is not None
-        else "all attention layers"
-    )
-    print(
-        f"[HIJACK SUCCESS] Hot-swapped {hijacked_count} legacy attention layers "
-        f"({mode_info}) with Wave-Attention + Egregore docking rails."
-    )
-    return pytorch_model
-
-   
-
-    """
-def initialize_wave_serving_engine(
-    pytorch_model: nn.Module,
-    mesh_shape: int = 64,
-    alpha: float = 0.01,
-    egregore_bridge_fn: Optional[Callable] = None,
-    egregore_context: Optional[Dict[str, Any]] = None,
 ) -> nn.Module:
     """Bootstraps global SPMD mesh and patches target PyTorch model in-place."""
     global_mesh = auto_bootstrap_hardware_mesh()
@@ -491,4 +413,4 @@ def initialize_wave_serving_engine(
     )
     hijacked_model.global_hardware_mesh = global_mesh
     return hijacked_model
-    """
+
