@@ -302,5 +302,29 @@ Input Length: 1802 tokens | PyTorch Peak VRAM: 4291.21 MB
 
 ### colab/tinyllama/18_test_tinyllama_wave_distill.py
 ```text
+========================================================================================
+[STAGE 1] Caching Teacher Softmax Attention Outputs to CPU RAM (Zero-VRAM)
+========================================================================================
+[PASS] Cached 8 sequences x 22 layers to CPU RAM.
+
+[HIJACK SUCCESS] Hot-swapped 22 legacy attention layers (all attention layers) with Wave-Attention + Egregore docking rails.
+========================================================================================
+[STAGE 2] End-to-End PyTorch <-> JAX VJP & 1:1 Layer-Wise Distillation
+========================================================================================
+[PRE-CHECK] Layer 0 Hijacker Attached: True
+[PASS] Layer 0 q_proj VJP Gradient Verified -> Exists: True | Max Grad: 13.50781
+
+[Step  80/480] Total: 7.6056 | LayerCos: 0.9835 | CE: 7.4089 | LR(o_proj): 5.82e-05
+[Step 160/480] Total: 6.8859 | LayerCos: 0.9816 | CE: 6.6896 | LR(o_proj): 4.85e-05
+[Step 240/480] Total: 5.8451 | LayerCos: 0.9780 | CE: 5.6495 | LR(o_proj): 3.31e-05
+[Step 320/480] Total: 5.4504 | LayerCos: 0.9802 | CE: 5.2543 | LR(o_proj): 1.68e-05
+[Step 400/480] Total: 4.8620 | LayerCos: 0.9783 | CE: 4.6663 | LR(o_proj): 4.56e-06
+[transformers] Both `max_new_tokens` (=30) and `max_length`(=2048) seem to have been set. `max_new_tokens` will take precedence. Please refer to the documentation for more information. (https://huggingface.co/docs/transformers/main/en/main_classes/text_generation)
+[Step 480/480] Total: 4.9609 | LayerCos: 0.9813 | CE: 4.7647 | LR(o_proj): 3.00e-06
+[PASS] 480-Step Cosine Distillation Converged -> Avg CE: 11.3123 -> 4.6185
+
+[AFTER DISTILLATION] Post-480-Step Generation:
+>> Distilled: Explain the concept of differential geometry in simple terms:. curv and studies.ature.. curves measures modelave using,. with weights Sm change.ial weight- smooth quadraticoldsolds gradients.
+----------------------------------------------------------------------------------------
 
 ```
