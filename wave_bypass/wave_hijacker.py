@@ -440,5 +440,3 @@ def initialize_wave_serving_engine(
     hijacked_model.global_hardware_mesh = global_mesh
     return hijacked_model
 
-    hijacked_model.global_hardware_mesh = global_mesh
-    return hijacked_model
