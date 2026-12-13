@@ -24,7 +24,8 @@ For ML engineers and researchers looking to reuse specific architectural pattern
 | **O(1) KV-Vessel Serving & Context Scaling Profile** | `wave_bypass/`, `test_tinyllama_serving_profile.py` | **+2.0% VRAM** across 29× context growth (62 → 1,802 tokens) | [Section 8.1](#81-steady-state-serving-throughput--o1-vram-scaling-profile-test_tinyllama_serving_profilepy) |
 | **Bidirectional PyTorch $\leftrightarrow$ JAX `jax.vjp` Bridge** | `wave_bypass/wave_hijacker.py`, `test_tinyllama_wave_adaptation.py` | End-to-end gradient flow back to Layer 0 `q_proj` | [Section 8.2](#82-bidirectional-pytorch-leftrightarrow-jax-vjp-gradient-flow--alignment-test_tinyllama_wave_adaptationpy) |
 | **Zero-VRAM CPU-Cached Layer-Wise Cosine Distillation** | `test_tinyllama_480step_cosine_distill.py` | **-57.5% CE Loss** (`10.97 -> 4.66`), `0.000000` future leakage | [Section 8.3–8.5](#85-480-step-multi-sequence-cosine-distillation-with-chunked-causal-wave-scanning) |
-| **Gemma-2-2B Selective Global-Layer Hijacking** | `wave_bypass/wave_hijacker.py`, `test_gemma2_2b_serving_profile.py` | **4.14 tok/s**, **41.09s** XLA compile across **85.7×** context growth | [Section 9](#86-gemma-2-2b-hybrid-selective-global-layer-hijacking--serving-profile-test_gemma2_2b_serving_profilepy) |
+| **Gemma-2-2B Selective Global-Layer Hijacking** | `wave_bypass/wave_hijacker.py`, `test_gemma2_2b_serving_profile.py` | **4.14 tok/s**, **41.09s** XLA compile across **85.7×** context growth | [Section 9](#9-gemma-2-2b-hybrid-selective-global-layer-hijacking--serving-profile-test_gemma2_2b_serving_profilepy) |
+
 
 ---
 
