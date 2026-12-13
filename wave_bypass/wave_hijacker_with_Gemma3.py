@@ -172,16 +172,18 @@ class UniversalAttentionWaveHijacker(nn.Module):
         legacy_class_name = legacy_attention_block.__class__.__name__
         self.use_gemma_offset = "Gemma" in legacy_class_name
 
-        # Extract native RoPE theta/base from HF Gemma/LLaMA block (10000.0 or 500000.0)
+          # Extract native RoPE theta/base from HF Gemma(1/2/3)/LLaMA block (10000.0, 500000.0, or 1000000.0)
+        text_cfg = getattr(hf_cfg, "text_config", hf_cfg) if hf_cfg is not None else None
         rope_base = getattr(
             legacy_attention_block,
             "rope_theta",
-            getattr(hf_cfg, "rope_theta", None),
+            getattr(text_cfg, "rope_theta", None),
         )
         if rope_base is None and hasattr(legacy_attention_block, "rotary_emb"):
             rope_base = getattr(legacy_attention_block.rotary_emb, "base", 10000.0)
         if rope_base is None:
             rope_base = 10000.0
+
 
         self.wave_engine = MultiHeadWaveAttention(
             embed_dim=self.hidden_size,
