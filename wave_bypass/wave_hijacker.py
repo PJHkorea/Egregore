@@ -393,7 +393,6 @@ def patch_llama_model_with_wave_attention(
         f"with Wave-Attention + Egregore docking rails."
     )
     return model
-   
 
 def initialize_wave_serving_engine(
     pytorch_model: nn.Module,
@@ -413,4 +412,3 @@ def initialize_wave_serving_engine(
     )
     hijacked_model.global_hardware_mesh = global_mesh
     return hijacked_model
-
