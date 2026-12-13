@@ -28,7 +28,7 @@ For ML engineers and researchers looking to reuse specific architectural pattern
 | **Gemma-2-2B Selective Global-Layer Hijacking** | `wave_bypass/wave_hijacker.py`, `test_gemma2_2b_serving_profile.py` | **4.14 tok/s**, **41.09s** XLA compile across **85.7×** context growth | [Section 9](#9-gemma-2-2b-hybrid-selective-global-layer-hijacking--serving-profile-test_gemma2_2b_serving_profilepy) |
 | **Gemma-2-2B Hybrid 480-Step VJP Distillation** | `test_gemma2_2b_hybrid_distill.py` | **-88.6% CE Loss** (`12.04 -> 1.38`), `Layer 1` VJP verified | [Section 9.1](#91-hybrid-480-step-cosine-distillation--concept-recovery-test_gemma2_2b_hybrid_distillpy) |
 | **Gemma-3-1B (5:1) Zero-Shot Global Hijacking** | `wave_bypass/wave_hijacker.py`, `test_gemma3_1b_serving_profile.py` | **12.76 tok/s**, **0-step fluent generation**, **4.48 GB** @ 3.6K | [Section 10](#10-gemma-3-1b-hybrid-51-selective-global-layer-hijacking-serving-profile-test_gemma3_1b_serving_profilepy) |
-| **Gemma-3-1B Hybrid 480-Step VJP Distillation** | `test_gemma3_1b_hybrid_distill.py` | **-88.3% CE Loss** (`7.73 -> 0.91`), Layer 5 VJP & fluent prose | [Section 10.1](#101-hybrid-480-step-cosine-distillation--fluent-sentence-recovery-test_gemma3_1b_hybrid_distillpy) |
+| **Gemma-3-1B Hybrid 480-Step VJP Distillation** | `test_gemma3_1b_hybrid_distill.py` | **-88.3% CE Loss** (`7.73 -> 0.91`), Layer 5 VJP & fluent prose | [Section 10.1](#101-gemma-3-1b-hybrid-51-480-step-cosine-distillation--fluent-prose-recovery-test_gemma3_1b_hybrid_distillpy) |
 
 
 
@@ -784,6 +784,44 @@ In geometry, the word "differential" refers to the number of points on a line. I
 ----------------------------------------------------------------------------------------
 ```
 
+### 10.1 `Gemma-3-1B` Hybrid (5:1) 480-Step Cosine Distillation & Fluent Prose Recovery (`test_gemma3_1b_hybrid_distill.py`)
+
+Applying the memory-bounded **PyTorch \(\leftrightarrow\) JAX VJP** distillation pipeline (`gradient_checkpointing_enable()` + non-batched `AdamW(foreach=False)`) to the **4 wave-hijacked global attention layers** (`layers=[5, 11, 17, 23]`) of `Gemma-3-1B` while keeping its **22 local sliding-window Softmax layers** intact achieves sub-1.0 Cross-Entropy convergence and natural domain prose generation:
+
+* **88.3% Cross-Entropy Reduction (`7.7309 -> 0.9066`)**: Preserving 22 local sliding-window layers provides strong syntactic scaffolding for the 4 global wave-attention layers, driving cycle-averaged Cross-Entropy down by **88.3%** to **`0.9066`** with bounded VJP backpropagation (`Layer 5 Max Grad: 81.50000`).
+* **Coherent, Grammatically Fluent Concept Generation**: Post-distillation greedy decoding produces complete, structurally sound explanatory sentences (`"smooth and curved surfaces. In order to understand how a point is locally flat, we need to consider two measures that are local..."`) rather than isolated keyword clusters.
+
+#### Verified `Gemma-3-1B` Hybrid 480-Step Distillation Log (`test_gemma3_1b_hybrid_distill.py`)
+
+```text
+========================================================================================
+[STAGE 1] Caching Teacher Softmax Attention Outputs (5:1 Global Layers) to CPU RAM
+========================================================================================
+[PASS] Cached 8 sequences x 4 global layers to CPU RAM.
+
+[HIJACK SUCCESS] Hot-swapped 4 legacy attention layers (selective layers=[5, 11, 17, 23] (preserved 22 local layers)) with Wave-Attention + Egregore docking rails.
+========================================================================================
+[STAGE 2] End-to-End PyTorch <-> JAX VJP & 1:1 Hybrid Layer Distillation
+========================================================================================
+[PRE-CHECK] Layer 5 Hijacker Attached: True
+[PASS] Layer 5 q_proj VJP Gradient Verified -> Exists: True | Max Grad: 81.50000
+
+[Step  80/480] Total: 4.4711 | LayerCos: 1.0185 | CE: 4.2674 | LR(o_proj): 5.82e-05
+[Step 160/480] Total: 3.3348 | LayerCos: 1.0201 | CE: 3.1308 | LR(o_proj): 4.85e-05
+[Step 240/480] Total: 1.7968 | LayerCos: 0.8745 | CE: 1.6219 | LR(o_proj): 3.31e-05
+[Step 320/480] Total: 1.3546 | LayerCos: 0.9431 | CE: 1.1659 | LR(o_proj): 1.68e-05
+[Step 400/480] Total: 1.1951 | LayerCos: 0.9392 | CE: 1.0073 | LR(o_proj): 4.56e-06
+[Step 480/480] Total: 1.3579 | LayerCos: 0.9377 | CE: 1.1704 | LR(o_proj): 3.00e-06
+[PASS] 480-Step Hybrid Cosine Distillation Converged -> Avg CE: 7.7309 -> 0.9066
+
+[AFTER DISTILLATION] Post-480-Step Hybrid Generation:
+>> Distilled: Explain the concept of differential geometry in simple terms: smooth and curved surfaces.
+
+In order to understand how a point is locally flat, we need to consider two measures that are local (local) on
+----------------------------------------------------------------------------------------
+```
+
+---
 
 ## License
 
