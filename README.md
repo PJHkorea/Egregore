@@ -3,7 +3,8 @@
 > **Integrated Architecture & Roadmap**
 > - **Wave Backbone Integration (`[COMPLETED]`):** Hardened [`wave_bypass/`](./wave_bypass/README.md) subpackage (`jax-softmax-bypass` port) integrated with zero-copy DLPack FFI and verified end-to-end (`test_unified_wave_egregore.py`).
 > - **Bidirectional VJP Training Bridge (`[COMPLETED]`):** Added `_WaveAttentionVJPBridge` (`torch.autograd.Function` + `jax.vjp`) enabling end-to-end PyTorch backpropagation across 22 JAX XLA wave layers (`test_tinyllama_wave_adaptation.py`).
-> - **Next Milestone:** Real-world pretrained weights deployment (HuggingFace `Gemma-2B` / `Gemma-9B`) for long-context perplexity and hallucination benchmarking.
+> - **Gemma-2-2B Hybrid Global-Layer Deployment (`[COMPLETED]`):** Selective hijacking of 13 global attention layers (preserving 13 local sliding-window layers) verified on a single 15 GB T4 GPU (`test_gemma2_2b_serving_profile.py`, `test_gemma2_2b_hybrid_distill.py`, **-88.6% CE loss**).
+> - **Next Milestone:** Long-context **Needle-in-a-Haystack (NIAH)** retrieval and **sliding-window perplexity** benchmarking (8K–32K+ tokens), alongside scaling to **Gemma-2-9B** and multi-layer sleep-time consolidation.
 
 
 ---
