@@ -4,7 +4,9 @@
 > - **Wave Backbone Integration (`[COMPLETED]`):** Hardened [`wave_bypass/`](./wave_bypass/README.md) subpackage (`jax-softmax-bypass` port) integrated with zero-copy DLPack FFI and verified end-to-end (`test_unified_wave_egregore.py`).
 > - **Bidirectional VJP Training Bridge (`[COMPLETED]`):** Added `_WaveAttentionVJPBridge` (`torch.autograd.Function` + `jax.vjp`) enabling end-to-end PyTorch backpropagation across 22 JAX XLA wave layers (`test_tinyllama_wave_adaptation.py`).
 > - **Gemma-2-2B Hybrid Global-Layer Deployment (`[COMPLETED]`):** Selective hijacking of 13 global attention layers (preserving 13 local sliding-window layers) verified on a single 15 GB T4 GPU (`test_gemma2_2b_serving_profile.py`, `test_gemma2_2b_hybrid_distill.py`, **-88.6% CE loss**).
-> - **Next Milestone:** Long-context **Needle-in-a-Haystack (NIAH)** retrieval and **sliding-window perplexity** benchmarking (8K–32K+ tokens), alongside scaling to **Gemma-2-9B** and multi-layer sleep-time consolidation.
+> - **Gemma-3-1B (5:1) Hybrid Deployment (`[COMPLETED]`):** Native `QK-Norm` and asymmetric RoPE support added to `wave_hijacker.py`; selective hijacking of 4 global layers (`[5, 11, 17, 23]`) verified at **12.76 tok/s**, **4.48 GB** peak VRAM @ 3.6K tokens, and **-88.3% CE loss** (`7.73 -> 0.91`) with fluent prose generation (`test_gemma3_1b_serving_profile.py`, `test_gemma3_1b_hybrid_distill.py`).
+> - **Next Milestone:** Long-context **Needle-in-a-Haystack (NIAH)** retrieval and **sliding-window perplexity** benchmarking (8K–32K+ tokens), alongside scaling to **Gemma-3-4B/12B** and multi-layer sleep-time consolidation.
+
 
 
 ---
