@@ -4,7 +4,7 @@ End-to-End Hybrid Layer-Wise Knowledge Distillation & VJP Alignment Verification
 File: test_gemma2_2b_hybrid_distill.py
 """
 import os
-os.environ["XLA_PYTHON_CLIENT_MEM_FRACTION"] = "0.45"
+os.environ["XLA_PYTHON_CLIENT_MEM_FRACTION"] = "0.15"
 
 import math
 import torch
