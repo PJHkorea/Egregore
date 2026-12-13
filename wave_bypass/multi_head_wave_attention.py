@@ -28,11 +28,16 @@ class MultiHeadWaveAttention:
         alpha: float = 0.01,
         rope_base: float = 10000.0,
         half_split: bool = True,
+        head_dim: Optional[int] = None,
     ) -> None:
-        if embed_dim % num_heads != 0:
-            raise ValueError(
-                f"[ALIGNMENT ERROR] embed_dim({embed_dim}) must be a multiple of num_heads({num_heads})."
-            )
+        if head_dim is None:
+            if embed_dim % num_heads != 0:
+                raise ValueError(
+                    f"[ALIGNMENT ERROR] embed_dim({embed_dim}) must be a multiple of num_heads({num_heads})."
+                )
+            self.head_dim = embed_dim // num_heads
+        else:
+            self.head_dim = int(head_dim)
 
         self.embed_dim = embed_dim
         self.num_heads = num_heads
@@ -42,7 +47,6 @@ class MultiHeadWaveAttention:
                 f"[GQA ERROR] num_heads({self.num_heads}) must be divisible by num_kv_heads({self.num_kv_heads})."
             )
         self.num_kv_groups = self.num_heads // self.num_kv_heads
-        self.head_dim = embed_dim // num_heads
 
         if self.head_dim % 2 != 0:
             raise ValueError(
@@ -85,6 +89,7 @@ class MultiHeadWaveAttention:
         self.vorticity_omega_mesh = jax.lax.stop_gradient(
             jnp.stack([decoder.vorticity_omega for decoder in self.decoders], axis=0)
         )
+
 
     # ========================================================================
     # XLA DISTRIBUTED SPMD DE-SERIALIZATION INTERLOCK (JAX PyTree Node Class)
@@ -250,7 +255,6 @@ class MultiHeadWaveAttention:
 
         return out_chunks.reshape(b, h, t + pad_len, d)[:, :, :t, :], final_vessel
 
-
     def _execute_wave_integration(
         self,
         q_h: jax.Array,
@@ -264,15 +268,15 @@ class MultiHeadWaveAttention:
         batch_size, _, seq_len, _ = q_h.shape
         target_dtype = q_h.dtype
 
-        # Reshape 1D gamma [embed_dim] to 4D [1, num_heads, 1, head_dim] if provided
+        # Reshape 1D gamma to 4D [1, num_heads, 1, head_dim] only when sizes match (e.g., LLaMA/Gemma-1)
+        attn_inner_dim = self.num_heads * self.head_dim
         gamma_4d = (
             gamma.reshape((1, self.num_heads, 1, self.head_dim))
-            if gamma is not None
+            if (gamma is not None and gamma.size == attn_inner_dim)
             else None
         )
 
-        
-       # 1. Reconstruction of Fourier Orthogonal Bases 
+        # 1. Reconstruction of Fourier Orthogonal Bases
         omega_grid = self.vorticity_omega_mesh[None, :, :, None]
         half_d = self.head_dim // 2
         phase_steps = (jnp.arange(half_d, dtype=jnp.float32) / float(half_d))[None, None, None, :]
@@ -281,8 +285,6 @@ class MultiHeadWaveAttention:
             axis=-1,
         ).astype(target_dtype)
         wave_basis_proj = basis_matrix.transpose((0, 1, 3, 2))
-
-
 
         K_amplified = k_h * (1.0 + k_h * (1.0 + 0.5 * k_h))
         K_rectified = self.rectifier(
@@ -311,7 +313,6 @@ class MultiHeadWaveAttention:
             chunk_size=getattr(self, "chunk_size", 64),
         )
 
-
         if mesh is not None:
             context_vessel = verify_context_vessel_sharding_coherence(mesh, context_vessel)
         else:
@@ -325,7 +326,6 @@ class MultiHeadWaveAttention:
             except (ImportError, ValueError, RuntimeError):
                 pass
 
-
         # 5. Branchless firewall and FP32 L2 energy conservation
         sanitized_fp32 = jnp.maximum(raw_attention_output.astype(jnp.float32), 0.0)
         square_sum = jnp.sum(jax.lax.square(sanitized_fp32), axis=-1, keepdims=True)
@@ -334,9 +334,9 @@ class MultiHeadWaveAttention:
             sanitized_fp32 * jax.lax.rsqrt(safe_square_sum + self.hbar_eff)
         ).astype(target_dtype)
 
-        # 6. Restore 3D [Batch, SeqLen, EmbedDim] layout
+        # 6. Restore 3D [Batch, SeqLen, NumHeads * HeadDim] layout
         final_output = final_rail_output.transpose((0, 2, 1, 3)).reshape(
-            (batch_size, seq_len, self.embed_dim)
+            (batch_size, seq_len, attn_inner_dim)
         )
 
         if mesh is not None:
