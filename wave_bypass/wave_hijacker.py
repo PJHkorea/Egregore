@@ -37,12 +37,12 @@ import jax.numpy as jnp
 from typing import Tuple, Any, Optional, Dict, Callable, Union, Sequence
 from jax.sharding import NamedSharding, PartitionSpec as P
 
-from .multi_head_wave_attention import MultiHeadWaveAttention
-from .spmd_lanes import (
-    establish_global_hardware_sharding_lanes,
-    apply_wave_attention_sharding_rules,
-    auto_bootstrap_hardware_mesh,
-)
+#from .multi_head_wave_attention import MultiHeadWaveAttention
+#from .spmd_lanes import (
+#    establish_global_hardware_sharding_lanes,
+#    apply_wave_attention_sharding_rules,
+#    auto_bootstrap_hardware_mesh,
+#)
 
 class WaveKVCache:
     """O(1) constant-space wave context vessel capsule compatible with HF past_key_value."""
@@ -186,7 +186,9 @@ class UniversalAttentionWaveHijacker(nn.Module):
             alpha=alpha,
             rope_base=float(rope_base),
             half_split=True,
+            head_dim=self.head_dim, 
         )
+
 
         # Optional Egregore v5.4 homeostatic bridge coupling
         self.egregore_bridge_fn = egregore_bridge_fn
@@ -217,16 +219,19 @@ class UniversalAttentionWaveHijacker(nn.Module):
 
 
     def _torch_to_jax_zero_copy(self, torch_tensor: torch.Tensor) -> jax.Array:
-        """Zero-copy DLPack transfer on CUDA, with safe CPU fallback."""
+        """Zero-copy DLPack transfer on CUDA, enforcing 16-byte XLA alignment."""
         detached = torch_tensor.detach()
         if not detached.is_contiguous():
             detached = detached.contiguous()
         if detached.is_cuda:
+            if detached.data_ptr() % 16 != 0:
+                detached = detached.clone()
             return jax.dlpack.from_dlpack(detached)
         # CPU-only PyTorch fallback (avoids torch.cuda._lazy_init error)
         if detached.dtype == torch.bfloat16:
             return jnp.asarray(detached.to(torch.float32).numpy(), dtype=jnp.bfloat16)
         return jnp.asarray(detached.numpy())
+
 
     def _jax_to_torch_zero_copy(self, jax_array: jax.Array) -> torch.Tensor:
         """Zero-copy DLPack return on CUDA, with safe CPU fallback."""
@@ -239,6 +244,7 @@ class UniversalAttentionWaveHijacker(nn.Module):
                 jax.device_get(jax_array.astype(jnp.float32)).copy()
             ).to(torch.bfloat16)
         return torch.from_numpy(jax.device_get(jax_array).copy())
+
 
 
     def forward(
@@ -262,12 +268,20 @@ class UniversalAttentionWaveHijacker(nn.Module):
         k_states = self.k_proj(hidden_states)
         v_states = self.v_proj(hidden_states)
 
-        # Support both explicit WaveKVCache (v4) and internal stateful KV-vessel tracking (transformers v5.x)
-        active_cache = past_key_value
-        if active_cache is None and use_cache:
+        # Gemma-2 passes cache_position / HybridCache without explicit use_cache=True
+        effective_use_cache = use_cache or (
+            (not self.training) and (past_key_value is not None or "cache_position" in kwargs)
+        )
+
+        # Always track O(1) KV-vessel state during inference (supports transformers v4 & v5.x)
+        active_cache = past_key_value if isinstance(past_key_value, WaveKVCache) else None
+        if active_cache is None and (not self.training):
             if current_seq_len > 1:
                 self._internal_wave_cache = None
             active_cache = getattr(self, "_internal_wave_cache", None)
+
+
+
 
         history_vessel_jax = None
         position_offset = 0
@@ -344,7 +358,9 @@ class UniversalAttentionWaveHijacker(nn.Module):
                 vessel_tensor=updated_vessel_torch,
                 seen_tokens=position_offset + current_seq_len,
             )
-            self._internal_wave_cache = new_kv_cache if use_cache else None
+            self._internal_wave_cache = new_kv_cache
+
+
 
         attn_output = self.o_proj(wave_output_torch)
 
