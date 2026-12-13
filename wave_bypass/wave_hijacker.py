@@ -34,7 +34,7 @@ import torch
 import torch.nn as nn
 import jax
 import jax.numpy as jnp
-from typing import Tuple, Any, Optional, Dict, Callable, Union
+from typing import Tuple, Any, Optional, Dict, Callable, Union, Sequence
 from jax.sharding import NamedSharding, PartitionSpec as P
 
 from .multi_head_wave_attention import MultiHeadWaveAttention
@@ -355,6 +355,10 @@ class UniversalAttentionWaveHijacker(nn.Module):
         return attn_output, None, new_kv_cache
 
 
+def _check_attn_class(mod: nn.Module) -> bool:
+    cls_str = mod.__class__.__name__
+    return any(tag in cls_str for tag in ("LlamaAttention", "GemmaAttention", "Gemma2Attention"))
+
 
 def patch_llama_model_with_wave_attention(
     model: nn.Module,
@@ -362,37 +366,58 @@ def patch_llama_model_with_wave_attention(
     alpha: float = 0.01,
     egregore_bridge_fn: Optional[Callable] = None,
     egregore_context: Optional[Dict[str, Any]] = None,
+    target_layer_indices: Optional[Sequence[int]] = None,
 ) -> nn.Module:
     """Hot-swaps LlamaAttention / GemmaAttention / Gemma2Attention layers with Wave-Attention."""
+    target_set = set(target_layer_indices) if target_layer_indices is not None else None
     hijacked_count = 0
+    skipped_local_count = 0
     mesh_target = int(mesh_shape)
 
-    for name, module in model.named_modules():
-        class_name = module.__class__.__name__
-        if (
-            "LlamaAttention" in class_name
-            or "GemmaAttention" in class_name
-            or "Gemma2Attention" in class_name
-        ):
-            parent_name = ".".join(name.split(".")[:-1])
-            child_name = name.split(".")[-1]
-            parent_module = model.get_submodule(parent_name) if parent_name else model
+    decoder_layers = getattr(getattr(model, "model", model), "layers", None)
+    if decoder_layers is not None and isinstance(decoder_layers, nn.ModuleList):
+        for layer_idx, layer_module in enumerate(decoder_layers):
+            if target_set is not None and layer_idx not in target_set:
+                skipped_local_count += 1
+                continue
 
-            hijacker_layer = UniversalAttentionWaveHijacker(
-                module,
-                mesh_shape=mesh_target,
-                alpha=alpha,
-                egregore_bridge_fn=egregore_bridge_fn,
-                egregore_context=egregore_context,
-            )
-            setattr(parent_module, child_name, hijacker_layer)
-            hijacked_count += 1
+            if hasattr(layer_module, "self_attn") and _check_attn_class(layer_module.self_attn):
+                layer_module.self_attn = UniversalAttentionWaveHijacker(
+                    legacy_attention_block=layer_module.self_attn,
+                    mesh_shape=mesh_target,
+                    alpha=alpha,
+                    egregore_bridge_fn=egregore_bridge_fn,
+                    egregore_context=egregore_context,
+                )
+                hijacked_count += 1
+    else:
+        for name, module in model.named_modules():
+            if _check_attn_class(module):
+                parent_name = ".".join(name.split(".")[:-1])
+                child_name = name.split(".")[-1]
+                parent_module = model.get_submodule(parent_name) if parent_name else model
 
+                hijacker_layer = UniversalAttentionWaveHijacker(
+                    legacy_attention_block=module,
+                    mesh_shape=mesh_target,
+                    alpha=alpha,
+                    egregore_bridge_fn=egregore_bridge_fn,
+                    egregore_context=egregore_context,
+                )
+                setattr(parent_module, child_name, hijacker_layer)
+                hijacked_count += 1
+
+    mode_info = (
+        f"selective layers={sorted(target_set)} (preserved {skipped_local_count} local layers)"
+        if target_set is not None
+        else "all attention layers"
+    )
     print(
         f"[HIJACK SUCCESS] Hot-swapped {hijacked_count} legacy attention layers "
-        f"with Wave-Attention + Egregore docking rails."
+        f"({mode_info}) with Wave-Attention + Egregore docking rails."
     )
     return model
+
 
 def initialize_wave_serving_engine(
     pytorch_model: nn.Module,
@@ -400,15 +425,20 @@ def initialize_wave_serving_engine(
     alpha: float = 0.01,
     egregore_bridge_fn: Optional[Callable] = None,
     egregore_context: Optional[Dict[str, Any]] = None,
+    target_layer_indices: Optional[Sequence[int]] = None,
 ) -> nn.Module:
     """Bootstraps global SPMD mesh and patches target PyTorch model in-place."""
     global_mesh = auto_bootstrap_hardware_mesh()
     hijacked_model = patch_llama_model_with_wave_attention(
-        pytorch_model,
+        model=pytorch_model,
         mesh_shape=int(mesh_shape),
         alpha=alpha,
         egregore_bridge_fn=egregore_bridge_fn,
         egregore_context=egregore_context,
+        target_layer_indices=target_layer_indices,
     )
+    hijacked_model.global_hardware_mesh = global_mesh
+    return hijacked_model
+
     hijacked_model.global_hardware_mesh = global_mesh
     return hijacked_model
