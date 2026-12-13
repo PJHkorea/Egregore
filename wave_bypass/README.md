@@ -14,7 +14,8 @@
 | `spmd_lanes.py` | Rank-aware SPMD sharding fences (`3D`/`4D`) and automatic local/cluster hardware mesh bootstrapper. |
 | `wave_decoder.py` | Single-rail Taylor-Fourier wave contraction decoder with `FP32` orthogonal basis synthesis. |
 | `multi_head_wave_attention.py` | MHA & GQA (`num_kv_heads`) wave attention orchestrator combining **chunked causal wave scanning** (`_chunked_causal_wave_scan`) for prefill/training with O(1) incremental `context_vessel` updates and autoregressive `position_offset`. |
-| `wave_hijacker.py` | Zero-copy PyTorch \(\leftrightarrow\) JAX `DLPack` runtime hijacker (`LlamaAttention` / `GemmaAttention` / `Gemma2Attention`) with `seen_tokens` tracking and inline `Egregore v5.4` docking. |
+| `wave_hijacker.py` | Zero-copy PyTorch ($\leftrightarrow$) JAX DLPack runtime hijacker (`LlamaAttention` / `Gemma(1/2/3)Attention` + `QK-Norm`) with `seen_tokens` tracking and inline Egregore v5.4 docking. |
+
 
 ---
 
