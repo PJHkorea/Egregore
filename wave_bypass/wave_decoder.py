@@ -1,4 +1,5 @@
 # wave_decoder.py   2단계: 단일 파동 디코더
+# 멀티헤드 어텐션의 복잡한 인과 스캔이 추가되기 전 순수 파동 디코더의 에너지 보존(L₂ norm)과 푸리에 투영이 정상 작동하는지 독립 검증하기 위한 기준 모델(Reference Oracle)
 """
 Advanced Softmax-Bypassing Wave Decoder
 File: wave_bypass/wave_decoder.py
